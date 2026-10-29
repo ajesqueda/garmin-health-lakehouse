@@ -93,8 +93,9 @@ previous 7 days:
 
 Each row also carries a suggested workout, chosen from the band and the acute:chronic
 training-load ratio. `card.py` renders the result as a dark recovery card: a score ring
-plus a row per driver with arrows vs baseline. `notify.py` sends the card as a Pushover
-push notification, which is scaffolded but not enabled yet (see
+plus a row per driver with arrows vs baseline. `notify.py` (run by the `notebooks/notify_recovery.py`
+notebook) sends the card as a Pushover push notification, which is scaffolded but not
+enabled yet (see
 [docs/setup.md](docs/setup.md)).
 
 The score is a transparent formula on purpose. It's easy to explain, and it's the

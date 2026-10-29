@@ -165,7 +165,7 @@ Renew the token before it expires (the log shows `ERROR` once it has).
 ## Daily push notification (scaffolded, not enabled yet)
 
 `gold_recovery_score` feeds a dark recovery card (`src/garmin_lakehouse/card.py`), sent
-through [Pushover](https://pushover.net) by `scripts/notify_job.py`.
+through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` notebook.
 
 1. Install the Pushover app on your phone and create an account (30-day trial, then a
    one-time purchase). Your **user key** is on the dashboard at pushover.net.
@@ -179,25 +179,17 @@ through [Pushover](https://pushover.net) by `scripts/notify_job.py`.
    ```
 
 4. Enable the task by adding it to the `garmin-daily` job in `databricks.yml`, after
-   `medallion`:
+   `medallion`. The notebook installs `matplotlib` and `requests` itself with `%pip`:
 
    ```yaml
            - task_key: notify
              depends_on:
                - task_key: medallion
-             environment_key: notify_env
-             spark_python_task:
-               python_file: ./scripts/notify_job.py
-               parameters: [--src, "${workspace.file_path}/src"]
-   ```
-
-   Add an environment for it next to `ingest_env`:
-
-   ```yaml
-         - environment_key: notify_env
-           spec:
-             environment_version: "4"
-             dependencies: [matplotlib, requests]
+             notebook_task:
+               notebook_path: ./notebooks/notify_recovery.py
+               source: WORKSPACE
+               base_parameters:
+                 src: ${workspace.file_path}/src
    ```
 
    Then run `databricks bundle deploy`.
