@@ -175,8 +175,10 @@ def test_gold_training_load_ratio(gold):
     assert last.acute_load_7d == 700.0  # 7 days x 100
     assert last.chronic_load_weekly_28d == 700.0  # 2800 over 4 weeks
     assert last.acute_chronic_ratio == 1.0
-    # One week in, chronic load only covers 7 of 28 days, so the ratio is inflated.
-    assert gold[D0 + timedelta(days=6)].acute_chronic_ratio == 4.0
+    # One week in, chronic load would cover only 7 of 28 days (ratio 4.0), so
+    # it's withheld until 21 days of history exist.
+    assert gold[D0 + timedelta(days=6)].acute_chronic_ratio is None
+    assert gold[D0 + timedelta(days=20)].acute_chronic_ratio is not None
 
 
 def test_gold_fills_rest_days_with_zero_load(make_bronze):
