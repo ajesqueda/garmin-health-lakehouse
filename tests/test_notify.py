@@ -173,3 +173,23 @@ def test_a_wrapped_dns_failure_counts_as_never_sent():
 def test_message_text_never_decides_a_retry():
     from garmin_lakehouse.notify import _never_sent
     assert not _never_sent(OSError("Failed to resolve? NameResolutionError mentioned in text"))
+
+
+def test_a_text_reason_does_not_crash_the_retry_check():
+    from garmin_lakehouse.notify import _never_sent
+
+    class HTTPErrorWithText(OSError):
+        reason = "Service Unavailable"
+
+    assert not _never_sent(HTTPErrorWithText())
+
+
+def test_a_suppressed_context_is_not_a_cause():
+    from garmin_lakehouse.notify import _never_sent
+    try:
+        try:
+            raise ConnectionRefusedError()
+        except ConnectionRefusedError:
+            raise TimeoutError("read timed out") from None
+    except TimeoutError as exc:
+        assert not _never_sent(exc)
