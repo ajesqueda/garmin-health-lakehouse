@@ -2,14 +2,14 @@
 <style>  .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }
   .in { opacity: 0; animation: drop .8s cubic-bezier(.2,.8,.2,1) .6s forwards; }
   .card { opacity: 0; animation: show .7s ease-out 1.6s forwards; }
-  .ring { stroke-dasharray: 0 400; animation: fill 1.4s cubic-bezier(.2,.8,.2,1) 2.1s
+  .ring { stroke-dasharray: 0 465; animation: fill 1.4s cubic-bezier(.2,.8,.2,1) 2.1s
           forwards; }
   .row { opacity: 0; animation: show .5s ease-out forwards; }
   @keyframes drop { from { opacity: 0; transform: translateY(-24px); }
                     to { opacity: 1; transform: none; } }
   @keyframes show { to { opacity: 1; } }
-  @keyframes fill { to { stroke-dasharray: 233 400; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; opacity: 1 !important; transform: none !important; } .flow { stroke-dasharray: none !important; } }</style>
+  @keyframes fill { to { stroke-dasharray: 344 465; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; opacity: 1 !important; transform: none !important; } .flow { stroke-dasharray: none !important; } .ring { stroke-dasharray: 344 465 !important; } .seg { stroke-dashoffset: 0 !important; } }</style>
 <rect width="420" height="760" rx="54" fill="#000"/>
 <rect x="10" y="10" width="400" height="740" rx="46" fill="#0d1117" stroke="#222" stroke-width="2"/>
 <rect x="154.0" y="24" width="112" height="30" rx="15" fill="#000"/>

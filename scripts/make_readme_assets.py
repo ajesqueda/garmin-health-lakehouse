@@ -23,9 +23,12 @@ BG, PANEL, LINE, TEXT, MUTED = "#0d1117", "#161b22", "#30363d", "#e6edf3", "#8b9
 OK = "#3fb950"
 LAYER = {"landing": "#8b949e", "bronze": "#cd7f32", "silver": "#c0c7d0", "gold": "#e3b341",
          "phone": "#bc8cff"}
+# Reduced motion shows each picture in its finished state, not its first frame.
 REDUCE = ("@media (prefers-reduced-motion: reduce) { * { animation: none !important; "
           "opacity: 1 !important; transform: none !important; } "
-          ".flow { stroke-dasharray: none !important; } }")
+          ".flow { stroke-dasharray: none !important; } "
+          ".ring { stroke-dasharray: 344 465 !important; } "
+          ".seg { stroke-dashoffset: 0 !important; } }")
 
 # The pipeline, as deployed: (column, layer, title, subtitle)
 SILVER = ["silver_daily_summary", "silver_sleep", "silver_hrv", "silver_training_readiness",
@@ -182,13 +185,13 @@ def phone() -> str:
         f"  .sans {{ font-family: {SANS}; }}",
         "  .in { opacity: 0; animation: drop .8s cubic-bezier(.2,.8,.2,1) .6s forwards; }",
         "  .card { opacity: 0; animation: show .7s ease-out 1.6s forwards; }",
-        "  .ring { stroke-dasharray: 0 400; animation: fill 1.4s cubic-bezier(.2,.8,.2,1) 2.1s",
+        "  .ring { stroke-dasharray: 0 465; animation: fill 1.4s cubic-bezier(.2,.8,.2,1) 2.1s",
         "          forwards; }",
         "  .row { opacity: 0; animation: show .5s ease-out forwards; }",
         "  @keyframes drop { from { opacity: 0; transform: translateY(-24px); }",
         "                    to { opacity: 1; transform: none; } }",
         "  @keyframes show { to { opacity: 1; } }",
-        "  @keyframes fill { to { stroke-dasharray: 233 400; } }",
+        "  @keyframes fill { to { stroke-dasharray: 344 465; } }",  # 74% of 2πr, r = 74
     ])
     green = "#16EC06"
     b = [f'<rect width="{w}" height="{h}" rx="54" fill="#000"/>',
@@ -315,7 +318,7 @@ def build() -> dict[str, str]:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, text in build().items():
-        (OUT / name).write_text(text)
+        (OUT / name).write_text(text, encoding="utf-8")
         print(f"wrote docs/assets/{name}")
 
 
