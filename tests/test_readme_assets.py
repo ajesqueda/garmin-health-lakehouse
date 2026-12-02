@@ -40,10 +40,17 @@ def test_the_phone_picture_is_marked_synthetic():
     assert "synthetic example" in assets.phone()
 
 
-def test_readme_shows_every_graphic():
+def test_readme_links_carry_the_current_fingerprint():
+    """A redrawn graphic gets a new address, so no cache can show the old one."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for name in ("pipeline.svg", "phone.svg", "daily.svg"):
-        assert f"docs/assets/{name}" in readme
+    for name, text in assets.build().items():
+        assert f"docs/assets/{name}?v={assets.fingerprint(text)}" in readme, (
+            f"README links an old {name}: run python scripts/make_readme_assets.py")
+
+
+def test_stamp_replaces_an_old_fingerprint():
+    out = assets.stamp('<img src="docs/assets/a.svg?v=deadbeef">', {"a.svg": "new"})
+    assert out == f'<img src="docs/assets/a.svg?v={assets.fingerprint("new")}">'
 
 
 def test_reduced_motion_shows_the_finished_ring():

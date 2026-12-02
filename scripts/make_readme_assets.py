@@ -13,10 +13,14 @@ Standard library only. tests/test_readme_assets.py fails if a file goes stale.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-OUT = Path(__file__).resolve().parents[1] / "docs" / "assets"
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs" / "assets"
+README = ROOT / "README.md"
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
 MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
 BG, PANEL, LINE, TEXT, MUTED = "#0d1117", "#161b22", "#30363d", "#e6edf3", "#8b949e"
@@ -315,11 +319,32 @@ def build() -> dict[str, str]:
     return {"pipeline.svg": pipeline(), "phone.svg": phone(), "daily.svg": daily()}
 
 
+def fingerprint(text: str) -> str:
+    """8 hex digits of the file's SHA-256: changes whenever the picture changes."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+
+def stamp(readme: str, files: dict[str, str]) -> str:
+    """Point each README image at docs/assets/<name>?v=<fingerprint>.
+
+    Browsers and GitHub's image proxy cache an image by its address, so a redrawn
+    SVG at the same address keeps showing the old picture. A new fingerprint is a
+    new address.
+    """
+    for name, text in files.items():
+        readme = re.sub(rf"docs/assets/{re.escape(name)}(\?v=[0-9a-f]+)?",
+                        f"docs/assets/{name}?v={fingerprint(text)}", readme)
+    return readme
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, text in build().items():
+    files = build()
+    for name, text in files.items():
         (OUT / name).write_text(text, encoding="utf-8")
         print(f"wrote docs/assets/{name}")
+    README.write_text(stamp(README.read_text(encoding="utf-8"), files), encoding="utf-8")
+    print("stamped README image links")
 
 
 if __name__ == "__main__":
