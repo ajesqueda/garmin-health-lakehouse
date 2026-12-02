@@ -10,6 +10,7 @@
 # MAGIC | bronze stream → parse | `<endpoint>_changes` | temporary views, parsing only |
 # MAGIC | parse → **silver** | `silver_<endpoint>` | streaming tables via Auto CDC, **SCD type 2** (activities: SCD type 1) |
 # MAGIC | current silver → **gold** | `gold_daily_recovery` | materialized view |
+# MAGIC | gold → **score** | `gold_recovery_score` | materialized view: 1–99% recovery, band, suggested workout |
 # MAGIC
 # MAGIC Each run only reads landing files Auto Loader hasn't seen, and Auto CDC only
 # MAGIC touches the keys those files change. Garmin's API has no change feed of its own,
@@ -27,6 +28,7 @@ sys.path.append(spark.conf.get("bundle.sourcePath", "."))
 from pyspark import pipelines as dp
 from pyspark.sql import functions as F
 
+from garmin_lakehouse import recovery as R
 from garmin_lakehouse import transforms as T
 
 LANDING = spark.conf.get("garmin.landing_path")
@@ -183,3 +185,25 @@ def gold_daily_recovery():
         _current("training_readiness"),
         _current("activities"),
     )
+
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Gold: recovery score v1
+# MAGIC
+# MAGIC A transparent 1–99% score from HRV, sleep performance, resting HR and respiratory rate,
+# MAGIC each compared with your previous 7 days. Banded green (67–99) / yellow (34–66) / red (1–33),
+# MAGIC with a suggested workout. See `src/garmin_lakehouse/recovery.py` for the formula.
+
+# COMMAND ----------
+
+
+@dp.materialized_view(
+    name="gold_recovery_score",
+    comment="Recovery score v1 (1-99%, green/yellow/red), driver sub-scores and suggested workout.",
+    table_properties={"quality": "gold"},
+)
+@dp.expect("score_range", "recovery_score IS NULL OR recovery_score BETWEEN 1 AND 99")
+def gold_recovery_score():
+    return R.recovery_score(spark.read.table("gold_daily_recovery"))

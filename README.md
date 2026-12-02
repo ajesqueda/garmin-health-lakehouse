@@ -78,6 +78,30 @@ Design decisions:
 | Training | `training_load`, `activity_minutes`, `activity_count`, `acute_load_7d`, `chronic_load_weekly_28d`, `acute_chronic_ratio` |
 | Trust | `baseline_days`: how many of the previous 7 days back the baselines |
 
+## Recovery score (phase 2, in progress)
+
+`gold_recovery_score` turns each gold row into a **1–99% recovery score**, banded
+green (67–99), yellow (34–66) or red (1–33). Every driver is compared against your own
+previous 7 days:
+
+| Driver | Weight |
+|--------|--------|
+| HRV vs baseline | 45% |
+| Sleep performance (hours slept ÷ hours needed) | 25% |
+| Resting HR vs baseline | 20% |
+| Respiratory rate change | 10% |
+
+Each row also carries a suggested workout, chosen from the band and the acute:chronic
+training-load ratio. `card.py` renders the result as a dark recovery card: a score ring
+plus a row per driver with arrows vs baseline. `notify.py` (run by the `notebooks/notify_recovery.py`
+notebook) sends the card as a Pushover push notification, which is scaffolded but not
+enabled yet (see
+[docs/setup.md](docs/setup.md)).
+
+The score is a transparent formula on purpose. It's easy to explain, and it's the
+benchmark the open-source model in [#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6)
+has to beat.
+
 ## Results
 
 First production run on Databricks Free Edition (serverless), 2026-10-27:
