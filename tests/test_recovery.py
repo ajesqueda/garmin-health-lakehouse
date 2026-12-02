@@ -97,6 +97,10 @@ def test_sleep_need_is_configurable(score):
         ({"hrv_vs_baseline_pct": -10.0, "sleep_hours": 6.0}, "Moderate day"),
         ({"hrv_vs_baseline_pct": -10.0, "sleep_hours": 6.0, "acute_chronic_ratio": 1.5}, "Zone 2"),
         ({"hrv_vs_baseline_pct": -25.0, "resting_hr_delta": 5.0, "sleep_hours": 4.0}, "Recover"),
+        # no load ratio yet (under 3 weeks): green is a solid day, never "go hard"
+        ({"hrv_vs_baseline_pct": 25.0, "acute_chronic_ratio": None}, "not a max effort"),
+        ({"hrv_vs_baseline_pct": -10.0, "sleep_hours": 6.0, "acute_chronic_ratio": None},
+         "Moderate day"),
     ],
 )
 def test_workout_follows_band_and_load(score, overrides, expected):
@@ -118,6 +122,12 @@ def test_arrows_are_green_when_the_change_is_good():
     assert rows["HEART RATE VARIABILITY"] == ("▲", "#16EC06")  # HRV up = good
     assert rows["RESTING HEART RATE"] == ("▼", "#16EC06")  # RHR down = good
     assert rows["RESPIRATORY RATE"][0] == "•"  # within normal range
+
+
+@pytest.mark.parametrize("delta, arrow", [(0.6, "▲"), (-0.6, "▼"), (0.1, "•"), (None, "•")])
+def test_sleep_arrow_compares_with_your_own_week(delta, arrow):
+    rows = {name: a for name, _, a, _ in driver_rows({**DAY, "sleep_hours_delta": delta})}
+    assert rows["SLEEP PERFORMANCE"] == arrow
 
 
 def test_bad_changes_are_red():

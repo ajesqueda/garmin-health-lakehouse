@@ -63,16 +63,23 @@ def _weighted(parts: dict[str, Column]) -> Column:
 
 def suggest_workout(band: Column, acwr: Column) -> Column:
     """Map recovery band + acute:chronic load ratio to a concrete session."""
-    ramping = F.coalesce(acwr, F.lit(1.0)) > 1.3
+    ramping = acwr > 1.3
+    # No ratio yet (under 3 weeks of history) is "unknown", not "normal": a green
+    # day then gets a solid session, not an all-out one.
+    unknown_load = acwr.isNull()
     return (
         F.when(band.isNull(), "Calibrating: train as usual while your baseline builds.")
         .when(
             (band == "green") & ramping,
             "Recovered, but load is ramping fast. Quality over volume: 30-40 min tempo.",
         )
+        .when(
+            (band == "green") & unknown_load,
+            "Recovered. Load history is still building: a solid session, not a max effort.",
+        )
         .when(band == "green", "Primed. Go hard: intervals or your long run/ride.")
         .when(
-            (band == "yellow") & ramping,
+            (band == "yellow") & F.coalesce(ramping, F.lit(False)),
             "Hold steady: 45-60 min Zone 2, no intensity.",
         )
         .when(band == "yellow", "Moderate day: 60 min Zone 2 or a strength session.")

@@ -51,8 +51,8 @@ def driver_rows(day: Mapping[str, Any]) -> list[tuple[str, str, str, str]]:
         ("RESPIRATORY RATE", fmt(day.get("avg_respiration"), "{:.1f}"),
          *_arrow(day.get("respiration_delta"), None, 0.5)),
         ("SLEEP PERFORMANCE", fmt(day.get("sleep_performance_pct"), "{}%"),
-         *_arrow(None if day.get("sleep_performance_pct") is None
-                 else day["sleep_performance_pct"] - 85, True, 0.0)),
+          # vs your own 7-day average, like the other rows (not a fixed target)
+         *_arrow(day.get("sleep_hours_delta"), True, 0.25)),
     ]
 
 

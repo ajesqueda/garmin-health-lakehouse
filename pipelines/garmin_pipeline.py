@@ -206,4 +206,6 @@ def gold_daily_recovery():
 )
 @dp.expect("score_range", "recovery_score IS NULL OR recovery_score BETWEEN 1 AND 99")
 def gold_recovery_score():
-    return R.recovery_score(spark.read.table("gold_daily_recovery"))
+    # Your nightly sleep need in hours (bundle setting garmin.sleep_need_hours).
+    need = float(spark.conf.get("garmin.sleep_need_hours", "8.0"))
+    return R.recovery_score(spark.read.table("gold_daily_recovery"), sleep_need_hours=need)

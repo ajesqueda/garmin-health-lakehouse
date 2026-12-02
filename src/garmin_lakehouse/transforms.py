@@ -291,11 +291,13 @@ def gold_daily_recovery(
     rhr_base = F.avg("resting_hr").over(prev_7)
     resp_base = F.avg("avg_respiration").over(prev_7)
     acute = F.sum("training_load").over(last_7)
-    chronic_weekly = F.sum("training_load").over(last_28) / 4
-    # With only a week or two of history the 28-day "chronic" load is mostly
-    # empty, which inflates the ratio (1 week of data reads as 4.0). Require
-    # 3 of the 4 weeks before reporting it.
+    # The chronic load is a weekly average over the history that exists: dividing
+    # 21 days of load by 4 weeks would read steady training as a 1.33 ramp. The
+    # ratio still waits for 3 of the 4 weeks, since 1 week of data reads as ~1.0
+    # no matter what.
     history_28 = F.count("*").over(last_28)
+    chronic_weekly = F.sum("training_load").over(last_28) / (history_28 / 7)
+    sleep_base = F.avg("sleep_hours").over(prev_7)
 
     return (
         df.withColumn("hrv_baseline_7d", F.round(hrv_base, 1))
@@ -308,6 +310,8 @@ def gold_daily_recovery(
         .withColumn("respiration_baseline_7d", F.round(resp_base, 2))
         .withColumn("respiration_delta", F.round(F.col("avg_respiration") - resp_base, 2))
         .withColumn("sleep_score_avg_7d", F.round(F.avg("sleep_score").over(last_7), 1))
+        .withColumn("sleep_hours_baseline_7d", F.round(sleep_base, 2))
+        .withColumn("sleep_hours_delta", F.round(F.col("sleep_hours") - sleep_base, 2))
         .withColumn("acute_load_7d", F.round(acute, 1))
         .withColumn("chronic_load_weekly_28d", F.round(chronic_weekly, 1))
         .withColumn(

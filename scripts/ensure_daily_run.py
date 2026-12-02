@@ -31,6 +31,9 @@ Cli = Callable[[list[str]], object]
 # Any life-cycle state other than these means the run hasn't finished yet, including
 # states added later (WAITING_FOR_RESOURCES, ...), so it is never started twice.
 FINISHED = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+# Tasks whose failure doesn't make the day's data stale: rerunning the whole job
+# for them would re-ingest for nothing and could send a second phone card.
+OPTIONAL_TASKS = {"notify"}
 TIMEOUT_S = 120
 
 
@@ -66,12 +69,27 @@ def start_of_today_ms(now: datetime) -> int:
     return int(midnight.timestamp() * 1000)
 
 
+def _data_refreshed(run: dict) -> list[str] | None:
+    """Optional tasks that failed, when every other task succeeded; else None."""
+    tasks = run.get("tasks") or []
+    if not tasks:
+        return None
+    failed = [t.get("task_key") for t in tasks
+              if t.get("state", {}).get("result_state") != "SUCCESS"]
+    if failed and set(failed) <= OPTIONAL_TASKS:
+        return failed
+    return None
+
+
 def decide(runs: list[dict]) -> tuple[str, str]:
     """("ok" | "start" | "leave", reason) from today's runs."""
     for r in runs:
         state = r.get("state", {})
         if state.get("result_state") == "SUCCESS":
             return "ok", f"run {r['run_id']} ({r.get('trigger')}) succeeded today"
+        if failed := _data_refreshed(r):
+            return "ok", (f"run {r['run_id']} refreshed the data; only {', '.join(failed)} "
+                          "failed (not rerun, check its error)")
         life = state.get("life_cycle_state")
         if life and life not in FINISHED:
             return "ok", f"run {r['run_id']} ({r.get('trigger')}) is in progress ({life})"
@@ -87,7 +105,7 @@ def decide(runs: list[dict]) -> tuple[str, str]:
 
 def ensure(cli: Cli, job_name: str, now: datetime, dry_run: bool = False) -> tuple[str, str]:
     job_id = find_job(cli, job_name)
-    runs = _items(cli(["jobs", "list-runs", "--job-id", str(job_id),
+    runs = _items(cli(["jobs", "list-runs", "--job-id", str(job_id), "--expand-tasks",
                        "--start-time-from", str(start_of_today_ms(now))]), "runs")
     action, reason = decide(runs)
     if action == "start" and not dry_run:

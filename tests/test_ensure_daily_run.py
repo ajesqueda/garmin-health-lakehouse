@@ -62,6 +62,29 @@ def test_decide(runs, action):
     assert edr.decide(runs)[0] == action
 
 
+def tasks(**results):
+    return [{"task_key": k, "state": {"result_state": v}} for k, v in results.items()]
+
+
+def test_a_failed_phone_card_does_not_rerun_the_whole_job():
+    r = run(1, result="FAILED")
+    r["tasks"] = tasks(ingest="SUCCESS", medallion="SUCCESS", notify="FAILED")
+    action, reason = edr.decide([r])
+    assert action == "ok" and "only notify failed" in reason
+
+
+def test_a_failed_data_task_still_starts_a_run():
+    r = run(1, result="FAILED")
+    r["tasks"] = tasks(ingest="FAILED", medallion="UPSTREAM_FAILED", notify="UPSTREAM_FAILED")
+    assert edr.decide([r])[0] == "start"
+
+
+def test_runs_are_listed_with_their_tasks():
+    cli = FakeCli(runs=[run(1, result="SUCCESS")])
+    edr.ensure(cli, "garmin-daily", NOW)
+    assert "--expand-tasks" in next(c for c in cli.calls if c[:2] == ["jobs", "list-runs"])
+
+
 def test_starts_the_job_when_the_scheduler_skipped_today():
     cli = FakeCli(runs=[])
     action, reason = edr.ensure(cli, "garmin-daily", NOW)
