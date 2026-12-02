@@ -101,7 +101,7 @@ def no_wait(seconds):
 
 
 def test_a_network_hiccup_is_retried(png):
-    session = FakeSession(script=[ConnectionError("reset"), FakeResponse()])
+    session = FakeSession(script=[ConnectionRefusedError("refused"), FakeResponse()])
     assert send_card(DAY, png, "t", "u", session=session, sleep=no_wait)["status"] == 1
     assert len(session.calls) == 2
 
@@ -113,7 +113,7 @@ def test_pushover_overload_is_retried(png):
 
 
 def test_gives_up_after_three_tries_with_one_error_type(png):
-    session = FakeSession(script=[TimeoutError()] * 3)
+    session = FakeSession(script=[ConnectionRefusedError()] * 3)
     with pytest.raises(PushoverError, match="couldn't reach Pushover"):
         send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
     assert len(session.calls) == 3
@@ -130,3 +130,23 @@ def test_a_non_json_answer_is_still_a_pushover_error(png):
     session = FakeSession(script=[NotJson(502)] * 3)
     with pytest.raises(PushoverError):
         send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
+
+
+@pytest.mark.parametrize("error", [TimeoutError("read timed out"), ConnectionResetError()])
+def test_a_maybe_delivered_card_is_not_sent_twice(png, error):
+    session = FakeSession(script=[error, FakeResponse()])
+    with pytest.raises(PushoverError, match="wasn't sent again"):
+        send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
+    assert len(session.calls) == 1
+
+
+def test_a_server_error_after_sending_is_not_retried(png):
+    session = FakeSession(script=[FakeResponse(500, {}), FakeResponse()])
+    with pytest.raises(PushoverError):
+        send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
+    assert len(session.calls) == 1
+
+
+def test_a_missing_image_is_a_pushover_error(tmp_path):
+    with pytest.raises(PushoverError, match="can't read the card image"):
+        send_card(DAY, tmp_path / "nope.png", "t", "u", session=FakeSession())

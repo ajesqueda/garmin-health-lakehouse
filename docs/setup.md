@@ -162,7 +162,7 @@ already failed.
 
 Renew the token before it expires (the log shows `ERROR` once it has).
 
-## Daily push notification (scaffolded, not enabled yet)
+## Daily push notification
 
 `gold_recovery_score` feeds a dark recovery card (`src/garmin_lakehouse/card.py`), sent
 through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` notebook.
