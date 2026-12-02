@@ -89,6 +89,8 @@ def suggest_workout(band: Column, acwr: Column) -> Column:
 
 def recovery_score(gold: DataFrame, sleep_need_hours: float = 8.0) -> DataFrame:
     """Add the score, its band, each driver's 0-100 sub-score and a suggested workout."""
+    if not 0 < sleep_need_hours <= 16:
+        raise ValueError(f"sleep need must be between 0 and 16 hours, got {sleep_need_hours}")
     parts = _components(sleep_need_hours)
     raw = _weighted(parts)
     ready = F.col("baseline_days") >= MIN_BASELINE_DAYS
