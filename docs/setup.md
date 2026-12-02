@@ -162,6 +162,38 @@ already failed.
 
 Renew the token before it expires (the log shows `ERROR` once it has).
 
+## Daily push notification
+
+`gold_recovery_score` feeds a dark recovery card (`src/garmin_lakehouse/card.py`), sent
+through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` notebook.
+
+1. Install the Pushover app on your phone and create an account (30-day trial, then a
+   one-time purchase). Your **user key** is on the dashboard at pushover.net.
+2. On pushover.net, create an application (for example "Garmin Recovery") to get an
+   **API token**.
+3. Store both as secrets, typing each value at the prompt:
+
+   ```bash
+   databricks secrets put-secret garmin pushover_token --profile free
+   databricks secrets put-secret garmin pushover_user --profile free
+   ```
+
+4. Deploy (the `notify` task is already in `databricks.yml`, after `medallion`; the
+   notebook installs `matplotlib` and `requests` itself with `%pip`):
+
+   ```bash
+   databricks bundle deploy --profile free
+   ```
+
+5. Send one now to check it, without waiting for 6 AM:
+
+   ```bash
+   databricks bundle run garmin_daily --profile free --only notify
+   ```
+
+   Green and yellow days arrive quietly; red days ping normally. If today's row
+   isn't there yet (the watch hasn't synced), the task says so and sends nothing.
+
 ## Fallback: ingest from your laptop
 
 If serverless compute can't reach Garmin from your workspace, run ingestion locally and
