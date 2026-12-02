@@ -40,8 +40,8 @@ def png(tmp_path):
 
 def test_payload_has_title_message_and_quiet_priority_on_green():
     payload = build_payload(DAY, token="t", user="u")
-    assert payload["title"] == "Recovery 89%"
-    assert payload["message"].startswith("Recovery 89% (GREEN)")
+    assert payload["title"] == "Recovery 89% · Green"
+    assert payload["message"].startswith("HRV")  # the score is in the title, not repeated
     assert payload["priority"] == -1
 
 

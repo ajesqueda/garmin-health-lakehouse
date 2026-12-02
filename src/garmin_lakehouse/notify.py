@@ -34,12 +34,17 @@ def build_payload(day: Mapping[str, Any], token: str, user: str) -> dict[str, An
     from garmin_lakehouse.card import message_text
 
     score = day.get("recovery_score")
-    title = "Recovery: calibrating" if score is None else f"Recovery {score}%"
+    band = (day.get("recovery_band") or "").capitalize()
+    if score is None:
+        title = "Recovery: calibrating"
+    else:
+        title = f"Recovery {score}%" + (f" · {band}" if band else "")
     return {
         "token": token,
         "user": user,
         "title": title,
-        "message": message_text(day),
+        # The title already carries the score, so the body starts with the drivers.
+        "message": message_text(day, with_head=False),
         # Red days ping normally; green and yellow arrive quietly.
         "priority": BAND_PRIORITY.get(day.get("recovery_band"), -1),
     }

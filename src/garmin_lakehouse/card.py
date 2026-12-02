@@ -121,8 +121,14 @@ def render_card(day: Mapping[str, Any], out: Path) -> Path:
     return out
 
 
-def message_text(day: Mapping[str, Any]) -> str:
-    """The plain-text body sent with the image (also the fallback if images fail)."""
+def message_text(day: Mapping[str, Any], with_head: bool = True) -> str:
+    """The plain-text body sent with the image (also the fallback if images fail).
+
+    Only a measure that moved away from its baseline gets an arrow; one in its
+    normal range gets nothing (a dot next to the " · " separators read as clutter
+    on a phone). A push notification already shows the score as its title, so it
+    asks for with_head=False and the body doesn't repeat it.
+    """
     score = day.get("recovery_score")
     if score is None:
         head = "Recovery: calibrating (need 3+ nights of HRV history)"
@@ -130,7 +136,8 @@ def message_text(day: Mapping[str, Any]) -> str:
         head = f"Recovery {score}% ({(day.get('recovery_band') or '').upper()})"
     short = ["HRV", "RHR", "Resp", "Sleep"]  # SMS-length labels, same order as the card
     detail = " · ".join(
-        f"{label} {value}{arrow}"
+        f"{label} {value}" + (f" {arrow}" if arrow in ("▲", "▼") else "")
         for label, (_, value, arrow, _) in zip(short, driver_rows(day), strict=True)
     )
-    return f"{head}\n{detail}\n{day.get('suggested_workout') or ''}".strip()
+    lines = ([head] if with_head else []) + [detail, day.get("suggested_workout") or ""]
+    return "\n".join(lines).strip()

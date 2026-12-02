@@ -129,8 +129,14 @@ def test_bad_changes_are_red():
 def test_message_text_is_sms_length():
     text = message_text(DAY)
     assert text.startswith("Recovery 74% (GREEN)")
-    assert "HRV 67▲" in text and "RHR 55▼" in text
+    assert "HRV 67 ▲" in text and "RHR 55 ▼" in text
+    assert "•" not in text  # a measure in its normal range gets no mark
     assert len(text) <= 160  # fits one SMS segment
+
+
+def test_push_body_does_not_repeat_the_score():
+    body = message_text(DAY, with_head=False)
+    assert not body.startswith("Recovery") and body.startswith("HRV")
 
 
 def test_calibrating_message():
