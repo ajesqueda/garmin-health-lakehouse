@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/pipeline.svg" width="100%" alt="The medallion pipeline: landing JSON flows into bronze, five silver tables, gold_daily_recovery and gold_recovery_score, and ends as a recovery card on the phone">
+  <img src="docs/assets/pipeline.svg?v=8697014c" width="100%" alt="The medallion pipeline: landing JSON flows into bronze, five silver tables, gold_daily_recovery and gold_recovery_score, and ends as a recovery card on the phone">
 </p>
 
 # garmin-health-lakehouse
@@ -29,7 +29,7 @@ workout.
 <table>
 <tr>
 <td width="44%" valign="top">
-  <img src="docs/assets/phone.svg" width="100%" alt="A phone lock screen at 7:05 with the notification Recovery 74% Green and the recovery card below it (synthetic numbers)">
+  <img src="docs/assets/phone.svg?v=1c49c566" width="100%" alt="A phone lock screen at 7:05 with the notification Recovery 74% Green and the recovery card below it (synthetic numbers)">
 </td>
 <td valign="top">
 
@@ -58,7 +58,7 @@ green day after a big ramp in load still says "quality over volume".
 ## How a morning runs
 
 <p align="center">
-  <img src="docs/assets/daily.svg" width="100%" alt="One morning: the job starts at 7:00, the medallion refreshes at about 7:02, the card reaches the phone at about 7:05, and a keep-alive check runs at 9:07">
+  <img src="docs/assets/daily.svg?v=86c0b7bd" width="100%" alt="One morning: the job starts at 7:00, the medallion refreshes at about 7:02, the card reaches the phone at about 7:05, and a keep-alive check runs at 9:07">
 </p>
 
 ```mermaid
