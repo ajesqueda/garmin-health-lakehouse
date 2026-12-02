@@ -22,28 +22,37 @@ ATTEMPTS = 3  # a brief network or Pushover hiccup shouldn't lose the day's card
 # or "unavailable", or the connection never opened. After a timeout or other 5xx
 # the card may already be on the phone, and a retry would send it twice.
 RETRY_STATUS = {429, 503}
-NOT_SENT = ("ConnectTimeout", "ConnectionRefusedError", "NameResolutionError")
+NOT_SENT = ("ConnectTimeout", "ConnectionRefusedError", "NameResolutionError",
+            "NewConnectionError")
+
+
+def _causes(exc: BaseException | None):
+    """The exception and everything it wraps: __cause__, __context__, urllib3's
+    .reason, and exceptions passed as args (requests wraps urllib3's error there)."""
+    seen: set[int] = set()
+    todo = [exc]
+    while todo:
+        e = todo.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        yield e
+        todo += [e.__cause__, e.__context__, getattr(e, "reason", None)]
+        todo += [a for a in getattr(e, "args", ()) if isinstance(a, BaseException)]
 
 
 def _never_sent(exc: BaseException) -> bool:
     """True when the request can't have reached Pushover (so a retry is safe).
 
-    requests wraps the underlying failure (urllib3's NewConnectionError or
-    NameResolutionError) inside its own ConnectionError, so look at the whole
-    chain of causes and their messages, not just the outer type.
+    Decided by exception TYPES anywhere in the chain of causes, never by message
+    text: requests hides urllib3's NewConnectionError / NameResolutionError inside
+    its own ConnectionError.
     """
-    seen: set[int] = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        names = {c.__name__ for c in type(exc).__mro__}
-        text = f"{exc!r} {exc}"
-        if names & set(NOT_SENT) or any(
-                marker in text for marker in ("NewConnectionError", "NameResolutionError",
-                                              "Failed to resolve")):
-            return True
-        exc = exc.__cause__ or exc.__context__ or next(
-            (a for a in getattr(exc, "args", ()) if isinstance(a, BaseException)), None)
-    return False
+    return any(
+        {c.__name__ for c in type(e).__mro__} & set(NOT_SENT) for e in _causes(exc)
+    )
+
+
 BAND_PRIORITY = {"red": 0, "yellow": -1, "green": -1}  # -1 = quiet, 0 = normal
 
 
