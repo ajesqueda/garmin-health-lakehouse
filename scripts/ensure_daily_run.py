@@ -1,6 +1,6 @@
 """Make sure the daily Garmin job ran today; start it if it didn't.
 
-On Databricks Free Edition the scheduler has twice stopped starting the 6 AM run
+On Databricks Free Edition the scheduler has twice stopped starting the morning run
 without pausing the job or logging anything, both times after a few days with no
 interactive use of the workspace (see docs/setup.md). This script runs later in the
 morning from your own computer (launchd on a Mac, see docs/setup.md):

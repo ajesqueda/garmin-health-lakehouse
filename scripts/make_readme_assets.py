@@ -4,7 +4,7 @@
 
 - docs/assets/pipeline.svg   the medallion graph: landing -> bronze -> silver -> gold -> phone
 - docs/assets/phone.svg      what lands on the phone (synthetic numbers, never real data)
-- docs/assets/daily.svg      one morning, from the 6 AM run to the 9:07 check
+- docs/assets/daily.svg      one morning, from the 7 AM run to the 9:07 check
 
 The motion is CSS inside each SVG, so it plays in a GitHub README, where scripts
 can't run; viewers who ask for reduced motion get the finished picture.
@@ -113,7 +113,7 @@ def pipeline() -> str:
                 f'<circle cx="1" cy="1" r="1" fill="{LINE}" opacity=".55"/></pattern></defs>')
     body.append(f'<rect x="12" y="12" width="{w - 24}" height="{h - 24}" rx="12" '
                 'fill="url(#dots)"/>')
-    heads = [("LANDING", "landing", "JSON files from the 6 AM ingest"),
+    heads = [("LANDING", "landing", "JSON files from the 7 AM ingest"),
              ("BRONZE", "bronze", "Auto Loader · raw, append-only"),
              ("SILVER", "silver", "Auto CDC · typed, versioned"),
              ("GOLD", "gold", "materialized views"),
@@ -159,7 +159,7 @@ def pipeline() -> str:
         f'<rect x="{px}" y="{py}" width="150" height="250" rx="24" fill="{PANEL}" '
         f'stroke="{LAYER["phone"]}" stroke-width="1.6"/>'
         f'<rect x="{px + 52}" y="{py + 10}" width="46" height="6" rx="3" fill="{LINE}"/>'
-        f'<text class="s" x="{px + 75}" y="{py + 40}" text-anchor="middle">6:05 AM</text>'
+        f'<text class="s" x="{px + 75}" y="{py + 40}" text-anchor="middle">7:05 AM</text>'
         f'<circle cx="{px + 75}" cy="{py + 110}" r="40" fill="none" stroke="{LINE}" '
         'stroke-width="9"/>'
         f'<circle cx="{px + 75}" cy="{py + 110}" r="40" fill="none" stroke="{OK}" '
@@ -172,7 +172,7 @@ def pipeline() -> str:
         "</g></g>")
     body += edges + nodes
     body.append(f'<text class="cap" x="30" y="{h - 26}">Lakeflow declarative pipeline · '
-                'Databricks Asset Bundle · runs daily at 6:00 AM America/Chicago · '
+                'Databricks Asset Bundle · runs daily at 7:00 AM America/Chicago · '
                 'phone card shows synthetic numbers</text>')
     return _svg(w, h, "The medallion pipeline: landing files flow into bronze, five silver "
                 "tables, gold, the recovery score, and a card on the phone", style, body)
@@ -199,7 +199,7 @@ def phone() -> str:
          f'stroke="#222" stroke-width="2"/>',
          f'<rect x="{w / 2 - 56}" y="24" width="112" height="30" rx="15" fill="#000"/>',
          f'<text class="sans" x="{w / 2}" y="112" text-anchor="middle" '
-         f'style="font-size:58px;font-weight:300;fill:{TEXT}">6:05</text>',
+         f'style="font-size:58px;font-weight:300;fill:{TEXT}">7:05</text>',
          f'<text class="sans" x="{w / 2}" y="140" text-anchor="middle" '
          f'style="font-size:15px;fill:{MUTED}">Tuesday, a recovered morning</text>',
          # the notification banner
@@ -256,10 +256,10 @@ def daily() -> str:
     w, h = 1280, 230
     xs = [170, 470, 770, 1110]  # evenly spaced steps; the gap before 9:07 is dashed
     steps = [
-        ("6:00 AM", "Job starts", "ingest the last 7 days from Garmin", "#cd7f32"),
-        ("~6:02", "Medallion refresh", "bronze → silver → gold → score", "#e3b341"),
-        ("~6:05", "Card on your phone", "notify task → Pushover", "#bc8cff"),
-        ("9:07 AM", "Keep-alive check", "starts the job if 6 AM was skipped", OK),
+        ("7:00 AM", "Job starts", "ingest the last 7 days from Garmin", "#cd7f32"),
+        ("~7:02", "Medallion refresh", "bronze → silver → gold → score", "#e3b341"),
+        ("~7:05", "Card on your phone", "notify task → Pushover", "#bc8cff"),
+        ("9:07 AM", "Keep-alive check", "starts the job if 7 AM was skipped", OK),
     ]
     style = "\n".join([
         f"  .time {{ font: 600 13px {MONO}; }}",
@@ -289,7 +289,7 @@ def daily() -> str:
                      f'stroke="{steps[i + 1][3]}" stroke-width="3" '
                      f'style="animation-delay:{0.6 + 0.8 * i:.1f}s"/>')
     b.append(f'<text class="gap" x="{(xs[2] + xs[3]) / 2}" y="{y - 12}" '
-             'text-anchor="middle">… three hours later …</text>')
+             'text-anchor="middle">… two hours later …</text>')
     for i, (clock, title, sub, color) in enumerate(steps):
         x = xs[i]
         delay = 0.3 + 0.8 * i
@@ -307,8 +307,8 @@ def daily() -> str:
     b.append(f'<text class="ds" x="{w / 2}" y="{h - 16}" text-anchor="middle" '
              'style="font-size:12px">step times from a real run: ingest ~2 min, '
              'medallion ~2 min, notify under a minute</text>')
-    return _svg(w, h, "One morning: the job starts at 6:00, the medallion refreshes, the card "
-                "reaches the phone around 6:05, and a keep-alive check runs at 9:07", style, b)
+    return _svg(w, h, "One morning: the job starts at 7:00, the medallion refreshes, the card "
+                "reaches the phone around 7:05, and a keep-alive check runs at 9:07", style, b)
 
 
 def build() -> dict[str, str]:
