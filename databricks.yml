@@ -59,8 +59,9 @@ resources:
     garmin_daily:
       name: garmin-daily
       schedule:
-        # Every day at 6:00 AM Central time.
-        quartz_cron_expression: "0 0 6 * * ?"
+        # Every day at 7:00 AM Central time. At 6 AM last night's HRV often hadn't
+        # synced yet (3 of 9 mornings in Nov 2026); sleep always had.
+        quartz_cron_expression: "0 0 7 * * ?"
         timezone_id: America/Chicago
         pause_status: UNPAUSED
       max_concurrent_runs: 1
