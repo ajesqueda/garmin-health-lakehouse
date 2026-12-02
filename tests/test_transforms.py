@@ -137,7 +137,8 @@ def gold(make_bronze):
         last = n == 27
         files += [
             envelope("daily_summary", day(n), summary(rhr=56 if last else 50)),
-            envelope("sleep", day(n), sleep(score=60 if last else 80)),
+            envelope("sleep", day(n), sleep(total=21600 if last else 28800,
+                                            score=60 if last else 80)),
             envelope("hrv", day(n), hrv(40 if last else 50)),
             envelope("activities", day(n), [activity(n + 1, f"{day(n)} 07:00:00", load=100)]),
         ]
@@ -175,8 +176,40 @@ def test_gold_training_load_ratio(gold):
     assert last.acute_load_7d == 700.0  # 7 days x 100
     assert last.chronic_load_weekly_28d == 700.0  # 2800 over 4 weeks
     assert last.acute_chronic_ratio == 1.0
-    # One week in, chronic load only covers 7 of 28 days, so the ratio is inflated.
-    assert gold[D0 + timedelta(days=6)].acute_chronic_ratio == 4.0
+    # One week in, chronic load would cover only 7 of 28 days (ratio 4.0), so
+    # it's withheld until 21 days of history exist.
+    assert gold[D0 + timedelta(days=6)].acute_chronic_ratio is None
+    # Exactly 21 days of steady load: the chronic average covers 3 weeks, not 4,
+    # so steady training reads as 1.0, not 1.33.
+    day_21 = gold[D0 + timedelta(days=20)]
+    assert day_21.chronic_load_weekly_28d == 700.0
+    assert day_21.acute_chronic_ratio == 1.0
+
+
+def test_gold_sleep_baseline(gold):
+    last = gold[D0 + timedelta(days=27)]
+    assert last.sleep_hours_baseline_7d == 8.0  # the short last night isn't in its baseline
+    assert last.sleep_hours_delta == -2.0
+
+
+def test_chronic_load_counts_calendar_days_not_days_with_data(make_bronze):
+    # 21 days of history where only every other day has any data at all: the
+    # load per active day is 200, so per calendar day it's still 100.
+    files = []
+    for n in range(0, 21, 2):
+        files += [
+            envelope("daily_summary", day(n), summary()),
+            envelope("activities", day(n), [activity(n + 1, f"{day(n)} 07:00:00", load=200)]),
+        ]
+    bronze = make_bronze(files)
+    empty = make_bronze([envelope("sleep", day(0), None)])
+    df = gold_daily_recovery(
+        silver_daily_summary(bronze), silver_sleep(empty), silver_hrv(empty),
+        silver_training_readiness(empty), silver_activities(bronze),
+    )
+    last = {r.calendar_date: r for r in df.collect()}[D0 + timedelta(days=20)]
+    assert last.chronic_load_weekly_28d == 733.3  # 2200 over 21 calendar days, per week
+    assert last.acute_chronic_ratio is not None
 
 
 def test_gold_fills_rest_days_with_zero_load(make_bronze):

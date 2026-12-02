@@ -264,7 +264,7 @@ def gold_daily_recovery(
         .join(
             sleep.select(
                 "calendar_date", "sleep_score", "sleep_hours", "deep_sleep_pct",
-                "rem_sleep_pct", "avg_sleep_stress",
+                "rem_sleep_pct", "avg_sleep_stress", "avg_respiration",
             ),
             "calendar_date", "left",
         )
@@ -289,8 +289,18 @@ def gold_daily_recovery(
 
     hrv_base = F.avg("hrv_last_night").over(prev_7)
     rhr_base = F.avg("resting_hr").over(prev_7)
+    resp_base = F.avg("avg_respiration").over(prev_7)
     acute = F.sum("training_load").over(last_7)
-    chronic_weekly = F.sum("training_load").over(last_28) / 4
+    # The chronic load is a weekly average over the history that exists: dividing
+    # 21 days of load by 4 weeks would read steady training as a 1.33 ramp. The
+    # ratio still waits for 3 of the 4 weeks, since 1 week of data reads as ~1.0
+    # no matter what.
+    # Calendar days of history (up to 28), not days with data: a day the watch
+    # wasn't worn is still a day of rest in the load average.
+    first_day = F.min("_day").over(ordered.rowsBetween(Window.unboundedPreceding, 0))
+    history_28 = F.least(F.col("_day") - first_day + 1, F.lit(28))
+    chronic_weekly = F.sum("training_load").over(last_28) / (history_28 / 7)
+    sleep_base = F.avg("sleep_hours").over(prev_7)
 
     return (
         df.withColumn("hrv_baseline_7d", F.round(hrv_base, 1))
@@ -300,12 +310,18 @@ def gold_daily_recovery(
         )
         .withColumn("resting_hr_baseline_7d", F.round(rhr_base, 1))
         .withColumn("resting_hr_delta", F.round(F.col("resting_hr") - rhr_base, 1))
+        .withColumn("respiration_baseline_7d", F.round(resp_base, 2))
+        .withColumn("respiration_delta", F.round(F.col("avg_respiration") - resp_base, 2))
         .withColumn("sleep_score_avg_7d", F.round(F.avg("sleep_score").over(last_7), 1))
+        .withColumn("sleep_hours_baseline_7d", F.round(sleep_base, 2))
+        .withColumn("sleep_hours_delta", F.round(F.col("sleep_hours") - sleep_base, 2))
         .withColumn("acute_load_7d", F.round(acute, 1))
         .withColumn("chronic_load_weekly_28d", F.round(chronic_weekly, 1))
         .withColumn(
             "acute_chronic_ratio",
-            F.when(chronic_weekly > 0, F.round(acute / chronic_weekly, 2)),
+            F.when(
+                (chronic_weekly > 0) & (history_28 >= 21), F.round(acute / chronic_weekly, 2)
+            ),
         )
         # How much history backs the baselines; a model should trust a 1-day
         # baseline much less than a 7-day one.

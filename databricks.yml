@@ -52,6 +52,8 @@ resources:
       configuration:
         bundle.sourcePath: ${workspace.file_path}/src
         garmin.landing_path: /Volumes/${var.catalog}/${resources.schemas.garmin.name}/landing
+        # Sleep performance = hours slept / this. Change it if you need more or less.
+        garmin.sleep_need_hours: "8.0"
 
   jobs:
     garmin_daily:
@@ -79,6 +81,19 @@ resources:
             - task_key: ingest
           pipeline_task:
             pipeline_id: ${resources.pipelines.garmin_medallion.id}
+        # Push today's recovery card to the phone (Pushover). Needs the secrets
+        # pushover_token and pushover_user in the scope; see docs/setup.md.
+        - task_key: notify
+          depends_on:
+            - task_key: medallion
+          notebook_task:
+            notebook_path: ./notebooks/notify_recovery.py
+            source: WORKSPACE
+            base_parameters:
+              src: ${workspace.file_path}/src
+              table: ${var.catalog}.${resources.schemas.garmin.name}.gold_recovery_score
+              secret_scope: ${var.secret_scope}
+              timezone: America/Chicago
 
 targets:
   free:
