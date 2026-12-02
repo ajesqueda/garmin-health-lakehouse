@@ -37,8 +37,14 @@ def _causes(exc: BaseException | None):
             continue
         seen.add(id(e))
         yield e
-        todo += [e.__cause__, e.__context__, getattr(e, "reason", None)]
-        todo += [a for a in getattr(e, "args", ()) if isinstance(a, BaseException)]
+        # The active chain only: an explicit cause, else the context unless it
+        # was suppressed with "raise ... from None".
+        todo.append(e.__cause__ if e.__cause__ is not None
+                    else None if e.__suppress_context__ else e.__context__)
+        # urllib3 keeps the real failure in .reason, and requests passes urllib3's
+        # error as an argument; anything that isn't an exception (a text reason) is skipped.
+        reason = getattr(e, "reason", None)
+        todo += [x for x in (reason, *getattr(e, "args", ())) if isinstance(x, BaseException)]
 
 
 def _never_sent(exc: BaseException) -> bool:
