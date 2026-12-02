@@ -16,19 +16,20 @@ spec.loader.exec_module(assets)
 @pytest.mark.parametrize("name", ["pipeline.svg", "phone.svg", "daily.svg"])
 def test_committed_svgs_are_valid_and_up_to_date(name):
     """Regenerate with: python scripts/make_readme_assets.py"""
-    committed = (ROOT / "docs" / "assets" / name).read_text()
+    committed = (ROOT / "docs" / "assets" / name).read_text(encoding="utf-8")
     minidom.parseString(committed)
     assert committed == assets.build()[name], f"docs/assets/{name} is stale"
     assert "prefers-reduced-motion" in committed
 
 
 def test_the_graph_only_names_tables_the_pipeline_defines():
-    pipeline = (ROOT / "pipelines" / "garmin_pipeline.py").read_text()
+    pipeline = (ROOT / "pipelines" / "garmin_pipeline.py").read_text(encoding="utf-8")
+    # silver tables are registered as silver_<endpoint> for each endpoint in the list
+    assert 'target = f"silver_{endpoint}"' in pipeline
     svg = assets.pipeline()
     names = set(re.findall(r">((?:bronze|silver|gold)_[a-z_]+)<", svg))
     assert len(names) == 8
     for name in names:
-        # silver tables are registered as f"silver_{endpoint}" from the endpoint list
         endpoint = name.removeprefix("silver_")
         found = f'"{name}"' in pipeline or (name.startswith("silver_")
                                              and f'"{endpoint}"' in pipeline)
@@ -40,6 +41,11 @@ def test_the_phone_picture_is_marked_synthetic():
 
 
 def test_readme_shows_every_graphic():
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for name in ("pipeline.svg", "phone.svg", "daily.svg"):
         assert f"docs/assets/{name}" in readme
+
+
+def test_reduced_motion_shows_the_finished_ring():
+    assert "stroke-dasharray: 344 465 !important" in assets.phone()
+    assert "stroke-dasharray: 344 465; }" in assets.phone()  # 74% of 2 * pi * 74

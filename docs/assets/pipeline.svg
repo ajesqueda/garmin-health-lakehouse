@@ -21,7 +21,7 @@
   @keyframes pop { from { opacity: 0; transform: scale(.3); }
                    to { opacity: 1; transform: scale(1); } }
   @keyframes pulse { 50% { transform: scale(1.06); } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; opacity: 1 !important; transform: none !important; } .flow { stroke-dasharray: none !important; } }</style>
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; opacity: 1 !important; transform: none !important; } .flow { stroke-dasharray: none !important; } .ring { stroke-dasharray: 344 465 !important; } .seg { stroke-dashoffset: 0 !important; } }</style>
 <rect width="1340" height="580" rx="16" fill="#0d1117"/>
 <defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#30363d" opacity=".55"/></pattern></defs>
 <rect x="12" y="12" width="1316" height="556" rx="12" fill="url(#dots)"/>

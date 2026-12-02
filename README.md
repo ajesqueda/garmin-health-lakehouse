@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · Pushover · 0 tests on synthetic data · no health data in git
+  PySpark · Pushover · 165 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@ flowchart LR
   end
   notify --> phone(["📱 recovery card"])
   check{"<b>9:07 keep-alive</b><br/>launchd on my Mac"}
-  check -- "today's run succeeded,<br/>or only notify failed" --> ok["log OK"]
+  check -- "today's run succeeded, is still<br/>running, or only notify failed" --> ok["log OK"]
   check -- "no run today, or a<br/>data task failed" --> start["start the job once"] --> ingest
   check -- "a manual run already failed" --> leave["leave it, log why"]
 ```
@@ -102,7 +102,8 @@ deduplication, typing and history.
 |-------|--------|--------------|
 | **Landing** | UC Volume `landing/<endpoint>/<date>.json` | one file per endpoint per day, written atomically by the 6 AM ingest |
 | 🥉 **Bronze** | `bronze_garmin_raw` | Auto Loader, append-only streaming table, payload kept as raw JSON, Change Data Feed on |
-| 🥈 **Silver** | `silver_daily_summary`, `silver_sleep`, `silver_hrv`, `silver_training_readiness`, `silver_activities` | typed rows; Auto CDC with **SCD type 2** keyed on the day, so a late sync opens a new version only when a value really changes |
+| 🥈 **Silver** | `silver_daily_summary`, `silver_sleep`, `silver_hrv`, `silver_training_readiness` | typed rows; Auto CDC with **SCD type 2** keyed on the day, so a late sync opens a new version only when a value really changes |
+| 🥈 **Silver** | `silver_activities` | one row per workout; **SCD type 1** keyed on `activity_id` (a re-fetch overwrites it) |
 | 🥇 **Gold** | `gold_daily_recovery`, `gold_recovery_score` | materialized views: one row per day, last night vs the previous 7, training load, the score and the suggestion |
 
 <details>
