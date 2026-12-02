@@ -1,22 +1,113 @@
+<p align="center">
+  <img src="docs/assets/pipeline.svg" width="100%" alt="The medallion pipeline: landing JSON flows into bronze, five silver tables, gold_daily_recovery and gold_recovery_score, and ends as a recovery card on the phone">
+</p>
+
 # garmin-health-lakehouse
 
-A bronze → silver → gold lakehouse on **Databricks** for my own Garmin Connect health
-data (sleep, HRV, resting heart rate, stress, body battery, training readiness and
-workouts). It's built as a **Lakeflow declarative pipeline**, deployed with a
-**Databricks Asset Bundle**, and runs every morning at 6 AM.
+A bronze → silver → gold lakehouse on **Databricks** over my own Garmin Connect health
+data: sleep, HRV, resting heart rate, breathing, stress, readiness and workouts. Every
+morning at 6 AM it pulls the night's data, refreshes the medallion, scores how recovered
+I am against my own last week, and **sends the result to my phone** with a suggested
+workout.
 
-The gold table is designed as the feature set for the next phase: a model that scores
-daily recovery and sends a text with a suggested workout.
+<p align="center">
+  <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
+  PySpark · Pushover · 165 tests on synthetic data · no health data in git
+</p>
+
+<p align="center">
+  <a href="#every-morning-on-my-phone">On my phone</a> ·
+  <a href="#how-a-morning-runs">How a morning runs</a> ·
+  <a href="#the-medallion">The medallion</a> ·
+  <a href="#recovery-score">Recovery score</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#how-to-run">How to run</a>
+</p>
+
+## Every morning on my phone
+
+<table>
+<tr>
+<td width="44%" valign="top">
+  <img src="docs/assets/phone.svg" width="100%" alt="A phone lock screen at 6:05 with the notification Recovery 74% Green and the recovery card below it (synthetic numbers)">
+</td>
+<td valign="top">
+
+**The notification.** The title is the score and its band; the body lists the four
+drivers and a suggested workout. Green and yellow days arrive quietly, red days ping.
+
+**The card.** A ring that fills to the score in the band's color, then one row per
+driver. An arrow means the value moved away from **my own 7-day baseline**: green when
+that's good (HRV up, resting HR down), red when it isn't. No arrow means normal.
+
+**The bands.**
+- 🟢 **67–99** recovered, ready for a hard day
+- 🟡 **34–66** maintaining, moderate strain
+- 🔴 **1–33** rest is what the body needs
+
+**The suggestion** comes from the band and the acute:chronic training-load ratio, so a
+green day after a big ramp in load still says "quality over volume".
+
+<sub>The picture uses synthetic numbers. Real cards are rendered in Databricks from
+`gold_recovery_score` and go straight to Pushover; they never touch this repo.</sub>
+
+</td>
+</tr>
+</table>
+
+## How a morning runs
+
+<p align="center">
+  <img src="docs/assets/daily.svg" width="100%" alt="One morning: the job starts at 6:00, the medallion refreshes at about 6:02, the card reaches the phone at about 6:05, and a keep-alive check runs at 9:07">
+</p>
+
+```mermaid
+flowchart LR
+  subgraph job["Databricks job garmin-daily · 6:00 AM Central"]
+    ingest["<b>ingest</b><br/>Garmin → landing JSON<br/>(last 7 days, recent 2 re-pulled)"]
+    medallion["<b>medallion</b><br/>bronze → silver → gold → score"]
+    notify["<b>notify</b><br/>card → Pushover"]
+    ingest --> medallion --> notify
+  end
+  notify --> phone(["📱 recovery card"])
+  check{"<b>9:07 keep-alive</b><br/>launchd on my Mac"}
+  check -- "today's run succeeded, is still<br/>running, or only notify failed" --> ok["log OK"]
+  check -- "no run today, or a<br/>data task failed" --> start["start the job once"] --> ingest
+  check -- "a manual run already failed" --> leave["leave it, log why"]
+```
+
+<details>
+<summary><b>Why there's a keep-alive at all</b></summary>
+
+On Databricks Free Edition the scheduler twice stopped starting the 6 AM run without
+pausing the job or logging anything, both times 4–5 days after the workspace was last
+used interactively. `scripts/ensure_daily_run.py` runs on the laptop at 9:07, looks at
+today's runs and starts one only when the data is actually stale: a run where only the
+phone card failed counts as done, so the data isn't re-ingested and the card can't
+arrive twice. Setup: [docs/setup.md](docs/setup.md#keep-the-daily-run-going-free-edition).
+
+</details>
 
 ## Problem
 
-My watch collects a lot of health data, but it's locked in an app as separate screens
-(sleep, HRV, stress, workouts). To answer "how recovered am I today compared with my
-normal?" those signals have to be joined day by day and compared against my own
-recent baseline. That's a data engineering problem before it's an ML problem: the
-data needs reliable daily ingestion, deduplication, typing and history.
+My watch collects a lot of health data, but it's locked in an app as separate screens.
+To answer "how recovered am I today compared with my normal?" those signals have to be
+joined day by day and compared against my own recent baseline. That's a data
+engineering problem before it's an ML problem: the data needs reliable daily ingestion,
+deduplication, typing and history.
 
-## Approach
+## The medallion
+
+| Layer | Tables | What it does |
+|-------|--------|--------------|
+| **Landing** | UC Volume `landing/<endpoint>/<date>.json` | one file per endpoint per day, written atomically by the 6 AM ingest |
+| 🥉 **Bronze** | `bronze_garmin_raw` | Auto Loader, append-only streaming table, payload kept as raw JSON, Change Data Feed on |
+| 🥈 **Silver** | `silver_daily_summary`, `silver_sleep`, `silver_hrv`, `silver_training_readiness` | typed rows; Auto CDC with **SCD type 2** keyed on the day, so a late sync opens a new version only when a value really changes |
+| 🥈 **Silver** | `silver_activities` | one row per workout; **SCD type 1** keyed on `activity_id` (a re-fetch overwrites it) |
+| 🥇 **Gold** | `gold_daily_recovery`, `gold_recovery_score` | materialized views: one row per day, last night vs the previous 7, training load, the score and the suggestion |
+
+<details>
+<summary><b>The pipeline in text, with the table types</b></summary>
 
 ```
 Garmin Connect ──(garminconnect, 6 AM job)──▶ UC Volume: landing/<endpoint>/<date>.json
@@ -36,7 +127,10 @@ Garmin Connect ──(garminconnect, 6 AM job)──▶ UC Volume: landing/<endp
                                     vs my previous 7-day baseline + acute:chronic load
 ```
 
-Design decisions:
+</details>
+
+<details>
+<summary><b>Design decisions</b> (raw bronze, re-fetches, CDC without a change feed, stream-safe parsing)</summary>
 
 - **Bronze never parses the payload.** Garmin's API is unofficial and changes without
   notice. Storing raw JSON text means a renamed field can't break ingestion. Only
@@ -67,7 +161,10 @@ Design decisions:
 - **No credentials or health data in git.** Garmin credentials live in a Databricks
   secret scope, real data lives only in Databricks, and tests use synthetic payloads.
 
-### Gold columns (`gold_daily_recovery`)
+</details>
+
+<details>
+<summary><b>Gold columns</b> (<code>gold_daily_recovery</code>)</summary>
 
 | Group | Columns |
 |-------|---------|
@@ -79,7 +176,12 @@ Design decisions:
 | Training | `training_load`, `activity_minutes`, `activity_count`, `acute_load_7d`, `chronic_load_weekly_28d`, `acute_chronic_ratio` |
 | Trust | `baseline_days`: how many of the previous 7 days back the baselines |
 
-## Recovery score (phase 2, in progress)
+</details>
+
+## Recovery score
+
+<details open>
+<summary><b>How the score is built</b></summary>
 
 `gold_recovery_score` turns each gold row into a **1–99% recovery score**, banded
 green (67–99), yellow (34–66) or red (1–33). Every driver is compared against your own
@@ -103,6 +205,8 @@ The score is a transparent formula on purpose. It's easy to explain, and it's th
 benchmark the open-source model in [#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6)
 has to beat.
 
+</details>
+
 ## Results
 
 First production run on Databricks Free Edition (serverless), 2026-10-27:
@@ -120,7 +224,8 @@ data. The JSON paths in `FIELDS` held up against real Garmin payloads.
 **End-to-end runtime:** about 3 minutes for ingest plus the pipeline refresh, on serverless
 compute.
 
-Problems the first runs exposed, each fixed:
+<details>
+<summary><b>Seven problems the real runs exposed, and the fix for each</b></summary>
 
 1. **`garminconnect` needs Python 3.12.** Serverless environment 2 runs 3.11, so the
    job now pins environment version 4.
@@ -144,6 +249,13 @@ Problems the first runs exposed, each fixed:
    which points at Free Edition idling an unused workspace. A redeploy and one manual run
    recovered it and filled the gap. Since then `scripts/ensure_daily_run.py` runs on the
    laptop each morning and starts the job if the scheduler skipped it.
+7. **Databricks blocked all compute for 8 days (Nov 24 – Dec 1).** Every trigger failed
+   with "Triggering new runs … is currently disabled temporarily" and the SQL warehouse
+   wouldn't start: a Free Edition fair-usage block, not this code. When it lifted, one
+   run with `days: 14` backfilled the whole gap. The keep-alive saw it on day one but
+   only wrote to a log file, so an alert is next.
+
+</details>
 
 ## How to run
 
@@ -189,6 +301,9 @@ PYTHONPATH=src .venv/bin/python -m garmin_lakehouse.health_markov --sleep 6.5 --
 PYTHONPATH=src .venv/bin/python -m garmin_lakehouse.health_markov --sleep 8 --hrv 55 --days 3
 ```
 
+<details>
+<summary><b>Example output and the choices behind it</b></summary>
+
 The output looks like this (made-up history of 21 days, not real data):
 
 ```
@@ -228,30 +343,38 @@ The matrix math (steady states, matrix powers, how fast a chain forgets where it
 started) is worked through from scratch in
 [ml-from-scratch/markov](https://github.com/ajesqueda/ml-from-scratch/tree/main/markov).
 
+</details>
+
 ## Layout
 
 ```
-databricks.yml                 bundle: schema, volume, pipeline, 6 AM job
+databricks.yml                 bundle: schema, volumes, pipeline, 6 AM job (3 tasks)
 pipelines/garmin_pipeline.py   notebook: Lakeflow tables, Auto CDC flows, expectations
-notebooks/ingest_garmin.py     notebook: job task 1; reads secrets, pulls Garmin data
+notebooks/ingest_garmin.py     job task 1: reads secrets, pulls Garmin data
+notebooks/notify_recovery.py   job task 3: renders today's card and sends it
 src/garmin_lakehouse/
   ingest.py                    Garmin -> landing JSON (idempotent, rate-limit aware)
   transforms.py                bronze parse, stream-safe silver parse, gold features
+  recovery.py                  the 1-99 score, its band and the suggested workout
+  card.py                      the recovery card (PNG) and the notification text
+  notify.py                    Pushover sender: retries only when the card wasn't taken
   health_markov.py             CLI: sleep + HRV -> state -> Markov odds for tomorrow
 scripts/
   create_garmin_tokens.py      one-time local login that saves reusable tokens
-  ensure_daily_run.py          morning check: start the job if the scheduler skipped it
+  ensure_daily_run.py          9:07 check: start the job if the scheduler skipped it
+  make_readme_assets.py        draws the animated SVGs in this README
+docs/assets/                   pipeline.svg, phone.svg, daily.svg
 tests/                         pytest + local Spark on synthetic data
 ```
 
-## Roadmap
-
-Tracked in [GitHub Issues](https://github.com/ajesqueda/garmin-health-lakehouse/issues):
-verify field mappings on real data, backfill history, build a recovery score model on
-an open-source model, and send a daily text with the score and a suggested workout.
-
 ## Status
 
-- ✅ Phase 1, medallion pipeline: deployed and running daily at 6:00 AM Central
-- ⏳ Phase 2, recovery score model ([#5](https://github.com/ajesqueda/garmin-health-lakehouse/issues/5), [#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6))
-- ⏳ Phase 3, daily text with suggested workout ([#7](https://github.com/ajesqueda/garmin-health-lakehouse/issues/7), [#8](https://github.com/ajesqueda/garmin-health-lakehouse/issues/8))
+- ✅ **Phase 1, medallion pipeline:** running daily at 6:00 AM Central since 2026-10-27
+- ✅ **Phase 2, recovery score v1:** a transparent formula, live in `gold_recovery_score`
+  ([#5](https://github.com/ajesqueda/garmin-health-lakehouse/issues/5))
+- ✅ **Phase 3, daily card on the phone:** Pushover notification with the card and a
+  suggested workout, live since 2026-12-01 ([#7](https://github.com/ajesqueda/garmin-health-lakehouse/issues/7),
+  [#8](https://github.com/ajesqueda/garmin-health-lakehouse/issues/8))
+- ⏳ **Next:** an open-source model that has to beat the formula
+  ([#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6)), and an alert when
+  the morning check logs an error

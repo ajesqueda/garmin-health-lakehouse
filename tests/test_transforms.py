@@ -209,7 +209,8 @@ def test_chronic_load_counts_calendar_days_not_days_with_data(make_bronze):
     )
     last = {r.calendar_date: r for r in df.collect()}[D0 + timedelta(days=20)]
     assert last.chronic_load_weekly_28d == 733.3  # 2200 over 21 calendar days, per week
-    assert last.acute_chronic_ratio is not None
+    assert last.acute_load_7d == 800.0  # days 14, 16, 18, 20
+    assert last.acute_chronic_ratio == 1.09
 
 
 def test_gold_fills_rest_days_with_zero_load(make_bronze):
