@@ -178,7 +178,17 @@ def test_gold_training_load_ratio(gold):
     # One week in, chronic load would cover only 7 of 28 days (ratio 4.0), so
     # it's withheld until 21 days of history exist.
     assert gold[D0 + timedelta(days=6)].acute_chronic_ratio is None
-    assert gold[D0 + timedelta(days=20)].acute_chronic_ratio is not None
+    # Exactly 21 days of steady load: the chronic average covers 3 weeks, not 4,
+    # so steady training reads as 1.0, not 1.33.
+    day_21 = gold[D0 + timedelta(days=20)]
+    assert day_21.chronic_load_weekly_28d == 700.0
+    assert day_21.acute_chronic_ratio == 1.0
+
+
+def test_gold_sleep_baseline(gold):
+    last = gold[D0 + timedelta(days=27)]
+    assert last.sleep_hours_baseline_7d == 8.0
+    assert last.sleep_hours_delta == 0.0
 
 
 def test_gold_fills_rest_days_with_zero_load(make_bronze):

@@ -52,6 +52,8 @@ resources:
       configuration:
         bundle.sourcePath: ${workspace.file_path}/src
         garmin.landing_path: /Volumes/${var.catalog}/${resources.schemas.garmin.name}/landing
+        # Sleep performance = hours slept / this. Change it if you need more or less.
+        garmin.sleep_need_hours: "8.0"
 
   jobs:
     garmin_daily:

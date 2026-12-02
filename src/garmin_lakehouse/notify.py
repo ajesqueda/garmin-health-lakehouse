@@ -10,12 +10,15 @@ API reference: https://pushover.net/api
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
 API_URL = "https://api.pushover.net/1/messages.json"
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # Pushover's attachment limit
+ATTEMPTS = 3  # a brief network or Pushover hiccup shouldn't lose the day's card
+RETRY_STATUS = {429, 500, 502, 503, 504}
 BAND_PRIORITY = {"red": 0, "yellow": -1, "green": -1}  # -1 = quiet, 0 = normal
 
 
@@ -56,8 +59,14 @@ def send_card(
     token: str,
     user: str,
     session: HttpSession | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """POST the message with the card attached. Raises PushoverError on failure."""
+    """POST the message with the card attached. Raises PushoverError on failure.
+
+    Network errors and Pushover's 429/5xx answers are retried (3 tries in all, a
+    few seconds apart); anything else fails at once. Every failure is a
+    PushoverError, so the caller has one thing to catch.
+    """
     if not token or not user:
         raise PushoverError("missing Pushover token or user key")
     image = Path(image)
@@ -68,16 +77,31 @@ def send_card(
 
         session = requests.Session()
 
-    with image.open("rb") as fh:
-        response = session.post(
-            API_URL,
-            data=build_payload(day, token, user),
-            files={"attachment": (image.name, fh, "image/png")},
-            timeout=30,
-        )
-    body = response.json() if response.content else {}
-    if response.status_code != 200 or body.get("status") != 1:
-        # Pushover lists problems in `errors`; it never echoes the token back.
-        reason = body.get("errors") or response.status_code
-        raise PushoverError(f"Pushover rejected the message: {reason}")
-    return body
+    payload = build_payload(day, token, user)
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with image.open("rb") as fh:
+                response = session.post(
+                    API_URL,
+                    data=payload,
+                    files={"attachment": (image.name, fh, "image/png")},
+                    timeout=30,
+                )
+        except OSError as exc:  # requests' connection/timeout errors are OSErrors
+            if attempt == ATTEMPTS:
+                raise PushoverError(f"couldn't reach Pushover: {type(exc).__name__}") from None
+            sleep(2 ** attempt)
+            continue
+        if response.status_code in RETRY_STATUS and attempt < ATTEMPTS:
+            sleep(2 ** attempt)
+            continue
+        try:
+            body = response.json() if response.content else {}
+        except ValueError:
+            body = {}
+        if response.status_code != 200 or body.get("status") != 1:
+            # Pushover lists problems in `errors`; it never echoes the token back.
+            reason = body.get("errors") or response.status_code
+            raise PushoverError(f"Pushover rejected the message: {reason}")
+        return body
+    raise PushoverError("Pushover kept failing")  # pragma: no cover

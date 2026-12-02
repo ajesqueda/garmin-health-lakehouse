@@ -71,9 +71,10 @@ Design decisions:
 
 | Group | Columns |
 |-------|---------|
-| Sleep | `sleep_score`, `sleep_hours`, `deep_sleep_pct`, `rem_sleep_pct`, `avg_sleep_stress`, `sleep_score_avg_7d` |
+| Sleep | `sleep_score`, `sleep_hours`, `deep_sleep_pct`, `rem_sleep_pct`, `avg_sleep_stress`, `sleep_score_avg_7d`, `sleep_hours_baseline_7d`, `sleep_hours_delta` |
 | HRV | `hrv_last_night`, `hrv_weekly_avg`, `hrv_status`, `hrv_baseline_7d`, `hrv_vs_baseline_pct` |
 | Heart rate | `resting_hr`, `resting_hr_baseline_7d`, `resting_hr_delta` |
+| Breathing | `avg_respiration`, `respiration_baseline_7d`, `respiration_delta` |
 | Daily load | `avg_stress`, `total_steps`, `body_battery_high/low/charged`, `readiness_score`, `readiness_level` |
 | Training | `training_load`, `activity_minutes`, `activity_count`, `acute_load_7d`, `chronic_load_weekly_28d`, `acute_chronic_ratio` |
 | Trust | `baseline_days`: how many of the previous 7 days back the baselines |
@@ -94,9 +95,9 @@ previous 7 days:
 Each row also carries a suggested workout, chosen from the band and the acute:chronic
 training-load ratio. `card.py` renders the result as a dark recovery card: a score ring
 plus a row per driver with arrows vs baseline. `notify.py` (run by the `notebooks/notify_recovery.py`
-notebook) sends the card as a Pushover push notification, which is scaffolded but not
-enabled yet (see
-[docs/setup.md](docs/setup.md)).
+notebook) sends the card as a Pushover push notification: the `notify` task runs every
+morning right after the medallion refresh (setup in [docs/setup.md](docs/setup.md)).
+Sleep performance is measured against `garmin.sleep_need_hours` (8 by default).
 
 The score is a transparent formula on purpose. It's easy to explain, and it's the
 benchmark the open-source model in [#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6)

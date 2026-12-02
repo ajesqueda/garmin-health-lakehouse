@@ -21,14 +21,25 @@ class FakeResponse:
 
 
 class FakeSession:
-    def __init__(self, response=None):
+    """Answers each POST with the next scripted response (an exception is raised)."""
+
+    def __init__(self, response=None, script=None):
+        self.script = list(script) if script else None
         self.response = response or FakeResponse()
         self.calls = []
 
     def post(self, url, data, files=None, timeout=None):
         name, fh, mime = files["attachment"]
         self.calls.append({"url": url, "data": data, "file": (name, fh.read()[:8], mime)})
-        return self.response
+        answer = self.script.pop(0) if self.script else self.response
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+class NotJson(FakeResponse):
+    def json(self):
+        raise ValueError("not JSON")
 
 
 @pytest.fixture
@@ -83,3 +94,39 @@ def test_oversized_image_is_rejected(tmp_path):
     big.write_bytes(b"0" * (5 * 1024 * 1024 + 1))
     with pytest.raises(PushoverError, match="5 MB"):
         send_card(DAY, big, token="t", user="u", session=FakeSession())
+
+
+def no_wait(seconds):
+    pass
+
+
+def test_a_network_hiccup_is_retried(png):
+    session = FakeSession(script=[ConnectionError("reset"), FakeResponse()])
+    assert send_card(DAY, png, "t", "u", session=session, sleep=no_wait)["status"] == 1
+    assert len(session.calls) == 2
+
+
+def test_pushover_overload_is_retried(png):
+    session = FakeSession(script=[FakeResponse(503, {}), FakeResponse()])
+    send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
+    assert len(session.calls) == 2
+
+
+def test_gives_up_after_three_tries_with_one_error_type(png):
+    session = FakeSession(script=[TimeoutError()] * 3)
+    with pytest.raises(PushoverError, match="couldn't reach Pushover"):
+        send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
+    assert len(session.calls) == 3
+
+
+def test_a_bad_request_is_not_retried(png):
+    session = FakeSession(script=[FakeResponse(400, {"status": 0, "errors": ["bad"]})])
+    with pytest.raises(PushoverError, match="rejected"):
+        send_card(DAY, png, "t", "u", session=session, sleep=no_wait)
+    assert len(session.calls) == 1
+
+
+def test_a_non_json_answer_is_still_a_pushover_error(png):
+    session = FakeSession(script=[NotJson(502)] * 3)
+    with pytest.raises(PushoverError):
+        send_card(DAY, png, "t", "u", session=session, sleep=no_wait)

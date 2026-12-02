@@ -60,8 +60,7 @@ today = datetime.now(ZoneInfo(timezone)).date()
 rows = spark.read.table(table).where(f"calendar_date = DATE'{today.isoformat()}'").limit(1).collect()
 if not rows:
     dbutils.notebook.exit(f"no recovery row for {today} yet (watch not synced?); nothing sent")
-day = rows[0].asDict()
-display(spark.createDataFrame([rows[0]]))
+day = rows[0].asDict()  # not displayed: run output shouldn't hold health readings
 
 # COMMAND ----------
 
