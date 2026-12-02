@@ -6,7 +6,7 @@
 
 A bronze → silver → gold lakehouse on **Databricks** over my own Garmin Connect health
 data: sleep, HRV, resting heart rate, breathing, stress, readiness and workouts. Every
-morning at 6 AM it pulls the night's data, refreshes the medallion, scores how recovered
+morning at 7 AM it pulls the night's data, refreshes the medallion, scores how recovered
 I am against my own last week, and **sends the result to my phone** with a suggested
 workout.
 
@@ -29,7 +29,7 @@ workout.
 <table>
 <tr>
 <td width="44%" valign="top">
-  <img src="docs/assets/phone.svg" width="100%" alt="A phone lock screen at 6:05 with the notification Recovery 74% Green and the recovery card below it (synthetic numbers)">
+  <img src="docs/assets/phone.svg" width="100%" alt="A phone lock screen at 7:05 with the notification Recovery 74% Green and the recovery card below it (synthetic numbers)">
 </td>
 <td valign="top">
 
@@ -58,12 +58,12 @@ green day after a big ramp in load still says "quality over volume".
 ## How a morning runs
 
 <p align="center">
-  <img src="docs/assets/daily.svg" width="100%" alt="One morning: the job starts at 6:00, the medallion refreshes at about 6:02, the card reaches the phone at about 6:05, and a keep-alive check runs at 9:07">
+  <img src="docs/assets/daily.svg" width="100%" alt="One morning: the job starts at 7:00, the medallion refreshes at about 7:02, the card reaches the phone at about 7:05, and a keep-alive check runs at 9:07">
 </p>
 
 ```mermaid
 flowchart LR
-  subgraph job["Databricks job garmin-daily · 6:00 AM Central"]
+  subgraph job["Databricks job garmin-daily · 7:00 AM Central"]
     ingest["<b>ingest</b><br/>Garmin → landing JSON<br/>(last 7 days, recent 2 re-pulled)"]
     medallion["<b>medallion</b><br/>bronze → silver → gold → score"]
     notify["<b>notify</b><br/>card → Pushover"]
@@ -79,7 +79,7 @@ flowchart LR
 <details>
 <summary><b>Why there's a keep-alive at all</b></summary>
 
-On Databricks Free Edition the scheduler twice stopped starting the 6 AM run without
+On Databricks Free Edition the scheduler twice stopped starting the morning run without
 pausing the job or logging anything, both times 4–5 days after the workspace was last
 used interactively. `scripts/ensure_daily_run.py` runs on the laptop at 9:07, looks at
 today's runs and starts one only when the data is actually stale: a run where only the
@@ -100,7 +100,7 @@ deduplication, typing and history.
 
 | Layer | Tables | What it does |
 |-------|--------|--------------|
-| **Landing** | UC Volume `landing/<endpoint>/<date>.json` | one file per endpoint per day, written atomically by the 6 AM ingest |
+| **Landing** | UC Volume `landing/<endpoint>/<date>.json` | one file per endpoint per day, written atomically by the 7 AM ingest |
 | 🥉 **Bronze** | `bronze_garmin_raw` | Auto Loader, append-only streaming table, payload kept as raw JSON, Change Data Feed on |
 | 🥈 **Silver** | `silver_daily_summary`, `silver_sleep`, `silver_hrv`, `silver_training_readiness` | typed rows; Auto CDC with **SCD type 2** keyed on the day, so a late sync opens a new version only when a value really changes |
 | 🥈 **Silver** | `silver_activities` | one row per workout; **SCD type 1** keyed on `activity_id` (a re-fetch overwrites it) |
@@ -110,7 +110,7 @@ deduplication, typing and history.
 <summary><b>The pipeline in text, with the table types</b></summary>
 
 ```
-Garmin Connect ──(garminconnect, 6 AM job)──▶ UC Volume: landing/<endpoint>/<date>.json
+Garmin Connect ──(garminconnect, 7 AM job)──▶ UC Volume: landing/<endpoint>/<date>.json
                                                  │  Auto Loader (incremental: new files only)
                                                  ▼
  BRONZE  bronze_garmin_raw          STREAMING TABLE, append-only, Change Data Feed on;
@@ -229,7 +229,7 @@ compute.
 
 1. **`garminconnect` needs Python 3.12.** Serverless environment 2 runs 3.11, so the
    job now pins environment version 4.
-2. **MFA blocks password logins.** An unattended 6 AM job can't type a code, so the job
+2. **MFA blocks password logins.** An unattended morning job can't type a code, so the job
    uses saved tokens from a one-time interactive login (`scripts/create_garmin_tokens.py`).
 3. **Serverless clocks run on UTC.** At 7 PM in Kansas the job thought it was already
    tomorrow. "Today" is now computed in `America/Chicago`.
@@ -348,7 +348,7 @@ started) is worked through from scratch in
 ## Layout
 
 ```
-databricks.yml                 bundle: schema, volumes, pipeline, 6 AM job (3 tasks)
+databricks.yml                 bundle: schema, volumes, pipeline, 7 AM job (3 tasks)
 pipelines/garmin_pipeline.py   notebook: Lakeflow tables, Auto CDC flows, expectations
 notebooks/ingest_garmin.py     job task 1: reads secrets, pulls Garmin data
 notebooks/notify_recovery.py   job task 3: renders today's card and sends it
@@ -369,7 +369,8 @@ tests/                         pytest + local Spark on synthetic data
 
 ## Status
 
-- ✅ **Phase 1, medallion pipeline:** running daily at 6:00 AM Central since 2026-10-27
+- ✅ **Phase 1, medallion pipeline:** running daily since 2026-10-27; at 7:00 AM Central
+  since 2026-12-01 (at 6 AM, last night's HRV often hadn't synced yet)
 - ✅ **Phase 2, recovery score v1:** a transparent formula, live in `gold_recovery_score`
   ([#5](https://github.com/ajesqueda/garmin-health-lakehouse/issues/5))
 - ✅ **Phase 3, daily card on the phone:** Pushover notification with the card and a
