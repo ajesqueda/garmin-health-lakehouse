@@ -30,7 +30,7 @@ Databricks redacts them in job output.
 ## 3. (Recommended) Use tokens instead of a password
 
 A password login fails if your Garmin account has MFA enabled, because nobody is there
-to type the code at 6 AM. It's also safer not to keep your password in the cloud at all.
+to type the code at 7 AM. It's also safer not to keep your password in the cloud at all.
 Log in once locally and store the resulting token:
 
 ```bash
@@ -71,7 +71,7 @@ This creates the following in the `workspace` catalog:
 | Schema | `workspace.garmin` |
 | Volume (raw JSON landing) | `/Volumes/workspace/garmin/landing` |
 | Lakeflow pipeline | `garmin-medallion` |
-| Job | `garmin-daily`, daily at **6:00 AM America/Chicago** |
+| Job | `garmin-daily`, daily at **7:00 AM America/Chicago** |
 
 ## 5. Verify the Garmin field mappings
 
@@ -118,7 +118,7 @@ LIMIT 20;
 
 ## Keep the daily run going (Free Edition)
 
-The Free Edition scheduler can stop starting the 6 AM run after a few days without
+The Free Edition scheduler can stop starting the morning run after a few days without
 anyone using the workspace (see the troubleshooting section above).
 `scripts/ensure_daily_run.py` checks later in the morning and starts the job if no run
 succeeded today. It starts at most one run a day, and never retries a manual run that
@@ -185,7 +185,7 @@ through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` n
    databricks bundle deploy --profile free
    ```
 
-5. Send one now to check it, without waiting for 6 AM:
+5. Send one now to check it, without waiting for 7 AM:
 
    ```bash
    databricks bundle run garmin_daily --profile free --only notify
