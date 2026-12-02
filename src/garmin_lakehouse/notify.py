@@ -18,7 +18,16 @@ from typing import Any, Protocol
 API_URL = "https://api.pushover.net/1/messages.json"
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # Pushover's attachment limit
 ATTEMPTS = 3  # a brief network or Pushover hiccup shouldn't lose the day's card
-RETRY_STATUS = {429, 500, 502, 503, 504}
+# Retry only when Pushover clearly did NOT take the message: it said "too many"
+# or "unavailable", or the connection never opened. After a timeout or other 5xx
+# the card may already be on the phone, and a retry would send it twice.
+RETRY_STATUS = {429, 503}
+NOT_SENT = ("ConnectTimeout", "ConnectionRefusedError", "NameResolutionError")
+
+
+def _never_sent(exc: BaseException) -> bool:
+    names = {c.__name__ for c in type(exc).__mro__}
+    return bool(names & set(NOT_SENT)) or "NewConnectionError" in repr(exc)
 BAND_PRIORITY = {"red": 0, "yellow": -1, "green": -1}  # -1 = quiet, 0 = normal
 
 
@@ -63,14 +72,19 @@ def send_card(
 ) -> dict[str, Any]:
     """POST the message with the card attached. Raises PushoverError on failure.
 
-    Network errors and Pushover's 429/5xx answers are retried (3 tries in all, a
-    few seconds apart); anything else fails at once. Every failure is a
+    A connection that never opened and Pushover's 429/503 answers are retried (3
+    tries in all, a few seconds apart); anything that may have been delivered fails
+    at once instead, so the card is never sent twice. Every failure is a
     PushoverError, so the caller has one thing to catch.
     """
     if not token or not user:
         raise PushoverError("missing Pushover token or user key")
     image = Path(image)
-    if image.stat().st_size > MAX_ATTACHMENT_BYTES:
+    try:
+        size = image.stat().st_size
+    except OSError as exc:
+        raise PushoverError(f"can't read the card image {image}: {exc.strerror}") from None
+    if size > MAX_ATTACHMENT_BYTES:
         raise PushoverError(f"card image is over Pushover's 5 MB limit: {image}")
     if session is None:
         import requests
@@ -88,6 +102,9 @@ def send_card(
                     timeout=30,
                 )
         except OSError as exc:  # requests' connection/timeout errors are OSErrors
+            if not _never_sent(exc):
+                raise PushoverError(f"Pushover didn't answer ({type(exc).__name__}); the card "
+                                    "may have arrived, so it wasn't sent again") from None
             if attempt == ATTEMPTS:
                 raise PushoverError(f"couldn't reach Pushover: {type(exc).__name__}") from None
             sleep(2 ** attempt)

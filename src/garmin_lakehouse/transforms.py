@@ -295,7 +295,10 @@ def gold_daily_recovery(
     # 21 days of load by 4 weeks would read steady training as a 1.33 ramp. The
     # ratio still waits for 3 of the 4 weeks, since 1 week of data reads as ~1.0
     # no matter what.
-    history_28 = F.count("*").over(last_28)
+    # Calendar days of history (up to 28), not days with data: a day the watch
+    # wasn't worn is still a day of rest in the load average.
+    first_day = F.min("_day").over(ordered.rowsBetween(Window.unboundedPreceding, 0))
+    history_28 = F.least(F.col("_day") - first_day + 1, F.lit(28))
     chronic_weekly = F.sum("training_load").over(last_28) / (history_28 / 7)
     sleep_base = F.avg("sleep_hours").over(prev_7)
 
