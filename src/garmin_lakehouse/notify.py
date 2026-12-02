@@ -27,7 +27,8 @@ NOT_SENT = ("ConnectTimeout", "ConnectionRefusedError", "NameResolutionError",
 
 
 def _causes(exc: BaseException | None):
-    """The exception and everything it wraps: __cause__, __context__, urllib3's
+    """The exception and everything it wraps: its explicit __cause__ (else its
+    __context__, unless that was suppressed with "raise ... from None"), urllib3's
     .reason, and exceptions passed as args (requests wraps urllib3's error there)."""
     seen: set[int] = set()
     todo = [exc]

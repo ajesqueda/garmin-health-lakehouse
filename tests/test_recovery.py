@@ -95,7 +95,8 @@ def test_sleep_need_is_configurable(score):
         ({"hrv_vs_baseline_pct": 25.0}, "Primed"),
         ({"hrv_vs_baseline_pct": 25.0, "acute_chronic_ratio": 1.5}, "ramping fast"),
         ({"hrv_vs_baseline_pct": -10.0, "sleep_hours": 6.0}, "Moderate day"),
-        ({"hrv_vs_baseline_pct": -10.0, "sleep_hours": 6.0, "acute_chronic_ratio": 1.5}, "Zone 2"),
+        ({"hrv_vs_baseline_pct": -10.0, "sleep_hours": 6.0, "acute_chronic_ratio": 1.5},
+         "Hold steady"),
         ({"hrv_vs_baseline_pct": -25.0, "resting_hr_delta": 5.0, "sleep_hours": 4.0}, "Recover"),
         # no load ratio yet (under 3 weeks): green is a solid day, never "go hard"
         ({"hrv_vs_baseline_pct": 25.0, "acute_chronic_ratio": None}, "not a max effort"),
@@ -136,12 +137,12 @@ def test_bad_changes_are_red():
     assert colors[:3] == ["#FF5A5A"] * 3
 
 
-def test_message_text_is_sms_length():
+def test_message_text_is_short():
     text = message_text(DAY)
     assert text.startswith("Recovery 74% (GREEN)")
     assert "HRV 67 ▲" in text and "RHR 55 ▼" in text
     assert "•" not in text  # a measure in its normal range gets no mark
-    assert len(text) <= 160  # fits one SMS segment
+    assert len(text) <= 160  # short enough to read in a notification banner
 
 
 def test_push_body_does_not_repeat_the_score():
@@ -159,3 +160,10 @@ def test_render_card_writes_a_png(tmp_path, day):
     data = out.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     assert 10_000 < len(data) < 600_000  # comfortably within MMS limits
+
+
+@pytest.mark.parametrize("need", [0, -1, 20])
+def test_sleep_need_must_be_sensible(spark, need):
+    df = spark.createDataFrame([(1.0,)], "sleep_hours double")
+    with pytest.raises(ValueError, match="sleep need"):
+        recovery_score(df, sleep_need_hours=need)

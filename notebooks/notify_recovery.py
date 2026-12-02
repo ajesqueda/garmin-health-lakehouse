@@ -76,4 +76,4 @@ send_card(
     token=dbutils.secrets.get(scope, "pushover_token"),
     user=dbutils.secrets.get(scope, "pushover_user"),
 )
-print(f"sent recovery card for {today} ({day.get('recovery_band') or 'calibrating'})")
+print(f"sent the recovery card for {today}")  # no score or band in the run log

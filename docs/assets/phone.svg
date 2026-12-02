@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 760" width="420" height="760" role="img" aria-label="A phone lock screen with the recovery notification and card: 74 percent, green, synthetic numbers">
+<style>  .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }
+  .in { opacity: 0; animation: drop .8s cubic-bezier(.2,.8,.2,1) .6s forwards; }
+  .card { opacity: 0; animation: show .7s ease-out 1.6s forwards; }
+  .ring { stroke-dasharray: 0 400; animation: fill 1.4s cubic-bezier(.2,.8,.2,1) 2.1s
+          forwards; }
+  .row { opacity: 0; animation: show .5s ease-out forwards; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-24px); }
+                    to { opacity: 1; transform: none; } }
+  @keyframes show { to { opacity: 1; } }
+  @keyframes fill { to { stroke-dasharray: 233 400; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; opacity: 1 !important; transform: none !important; } .flow { stroke-dasharray: none !important; } }</style>
+<rect width="420" height="760" rx="54" fill="#000"/>
+<rect x="10" y="10" width="400" height="740" rx="46" fill="#0d1117" stroke="#222" stroke-width="2"/>
+<rect x="154.0" y="24" width="112" height="30" rx="15" fill="#000"/>
+<text class="sans" x="210.0" y="112" text-anchor="middle" style="font-size:58px;font-weight:300;fill:#e6edf3">6:05</text>
+<text class="sans" x="210.0" y="140" text-anchor="middle" style="font-size:15px;fill:#8b949e">Tuesday, a recovered morning</text>
+<g class="in">
+<rect x="26" y="168" width="368" height="118" rx="20" fill="#1c2128" stroke="#30363d"/>
+<rect x="42" y="184" width="26" height="26" rx="7" fill="#5b2bd6"/>
+<text class="sans" x="55" y="203" text-anchor="middle" style="font-size:15px;font-weight:700;fill:#fff">G</text>
+<text class="sans" x="78" y="202" style="font-size:13px;fill:#8b949e">GARMIN RECOVERY</text>
+<text class="sans" x="378" y="202" text-anchor="end" style="font-size:13px;fill:#8b949e">now</text>
+<text class="sans" x="42" y="232" style="font-size:16px;font-weight:700;fill:#e6edf3">Recovery 74% · Green</text>
+<text class="sans" x="42" y="254" style="font-size:14px;fill:#e6edf3">HRV 67 ▲ · RHR 55 ▼ · Resp 14.5 · Sleep 86%</text>
+<text class="sans" x="42" y="274" style="font-size:14px;fill:#8b949e">Primed. Go hard: intervals or your long run/ride.</text>
+</g>
+<g class="card">
+<rect x="26" y="304" width="368" height="420" rx="20" fill="#101518"/>
+<circle cx="210.0" cy="430" r="74" fill="none" stroke="#2a333a" stroke-width="16"/>
+<circle class="ring" cx="210.0" cy="430" r="74" fill="none" stroke="#16EC06" stroke-width="16" stroke-linecap="round" transform="rotate(-90 210.0 430)"/>
+<text class="sans" x="210.0" y="440" text-anchor="middle" style="font-size:44px;font-weight:800;fill:#fff">74%</text>
+<text class="sans" x="210.0" y="466" text-anchor="middle" style="font-size:12px;font-weight:700;letter-spacing:.12em;fill:#fff">RECOVERY</text>
+</g>
+<g class="row" style="animation-delay:2.40s"><text class="sans" x="48" y="540" style="font-size:12px;font-weight:700;fill:#fff">HEART RATE VARIABILITY</text><text class="sans" x="344" y="540" text-anchor="end" style="font-size:15px;font-weight:700;fill:#fff">67</text><text class="sans" x="370" y="540" text-anchor="middle" style="font-size:13px;fill:#16EC06">▲</text></g>
+<g class="row" style="animation-delay:2.55s"><text class="sans" x="48" y="574" style="font-size:12px;font-weight:700;fill:#fff">RESTING HEART RATE</text><text class="sans" x="344" y="574" text-anchor="end" style="font-size:15px;font-weight:700;fill:#fff">55</text><text class="sans" x="370" y="574" text-anchor="middle" style="font-size:13px;fill:#16EC06">▼</text></g>
+<g class="row" style="animation-delay:2.70s"><text class="sans" x="48" y="608" style="font-size:12px;font-weight:700;fill:#fff">RESPIRATORY RATE</text><text class="sans" x="344" y="608" text-anchor="end" style="font-size:15px;font-weight:700;fill:#fff">14.5</text><text class="sans" x="370" y="608" text-anchor="middle" style="font-size:13px;fill:#8b949e"></text></g>
+<g class="row" style="animation-delay:2.85s"><text class="sans" x="48" y="642" style="font-size:12px;font-weight:700;fill:#fff">SLEEP PERFORMANCE</text><text class="sans" x="344" y="642" text-anchor="end" style="font-size:15px;font-weight:700;fill:#fff">86%</text><text class="sans" x="370" y="642" text-anchor="middle" style="font-size:13px;fill:#8b949e"></text></g>
+<text class="sans" x="48" y="700" style="font-size:12px;font-weight:700;fill:#16EC06">TODAY · Primed. Go hard.</text>
+<text class="sans" x="210.0" y="738" text-anchor="middle" style="font-size:11px;fill:#8b949e">synthetic example</text>
+</svg>
