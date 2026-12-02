@@ -26,8 +26,24 @@ NOT_SENT = ("ConnectTimeout", "ConnectionRefusedError", "NameResolutionError")
 
 
 def _never_sent(exc: BaseException) -> bool:
-    names = {c.__name__ for c in type(exc).__mro__}
-    return bool(names & set(NOT_SENT)) or "NewConnectionError" in repr(exc)
+    """True when the request can't have reached Pushover (so a retry is safe).
+
+    requests wraps the underlying failure (urllib3's NewConnectionError or
+    NameResolutionError) inside its own ConnectionError, so look at the whole
+    chain of causes and their messages, not just the outer type.
+    """
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        names = {c.__name__ for c in type(exc).__mro__}
+        text = f"{exc!r} {exc}"
+        if names & set(NOT_SENT) or any(
+                marker in text for marker in ("NewConnectionError", "NameResolutionError",
+                                              "Failed to resolve")):
+            return True
+        exc = exc.__cause__ or exc.__context__ or next(
+            (a for a in getattr(exc, "args", ()) if isinstance(a, BaseException)), None)
+    return False
 BAND_PRIORITY = {"red": 0, "yellow": -1, "green": -1}  # -1 = quiet, 0 = normal
 
 

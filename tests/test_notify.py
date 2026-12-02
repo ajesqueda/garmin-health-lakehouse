@@ -150,3 +150,21 @@ def test_a_server_error_after_sending_is_not_retried(png):
 def test_a_missing_image_is_a_pushover_error(tmp_path):
     with pytest.raises(PushoverError, match="can't read the card image"):
         send_card(DAY, tmp_path / "nope.png", "t", "u", session=FakeSession())
+
+
+def test_a_wrapped_dns_failure_counts_as_never_sent():
+    from garmin_lakehouse.notify import _never_sent
+
+    class NameResolutionError(OSError):
+        pass
+
+    class MaxRetryError(Exception):
+        pass
+
+    class WrappedConnectionError(OSError):
+        pass
+
+    inner = MaxRetryError("Max retries exceeded")
+    inner.__cause__ = NameResolutionError("can't resolve api.pushover.net")
+    assert _never_sent(WrappedConnectionError(inner))
+    assert not _never_sent(TimeoutError("read timed out"))
