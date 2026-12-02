@@ -178,21 +178,21 @@ through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` n
    databricks secrets put-secret garmin pushover_user --profile free
    ```
 
-4. Enable the task by adding it to the `garmin-daily` job in `databricks.yml`, after
-   `medallion`. The notebook installs `matplotlib` and `requests` itself with `%pip`:
+4. Deploy (the `notify` task is already in `databricks.yml`, after `medallion`; the
+   notebook installs `matplotlib` and `requests` itself with `%pip`):
 
-   ```yaml
-           - task_key: notify
-             depends_on:
-               - task_key: medallion
-             notebook_task:
-               notebook_path: ./notebooks/notify_recovery.py
-               source: WORKSPACE
-               base_parameters:
-                 src: ${workspace.file_path}/src
+   ```bash
+   databricks bundle deploy --profile free
    ```
 
-   Then run `databricks bundle deploy`.
+5. Send one now to check it, without waiting for 6 AM:
+
+   ```bash
+   databricks bundle run garmin_daily --profile free --only notify
+   ```
+
+   Green and yellow days arrive quietly; red days ping normally. If today's row
+   isn't there yet (the watch hasn't synced), the task says so and sends nothing.
 
 ## Fallback: ingest from your laptop
 

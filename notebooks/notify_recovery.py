@@ -5,7 +5,8 @@
 # MAGIC Reads today's row from `gold_recovery_score`, renders the recovery card (score ring +
 # MAGIC driver rows + suggested workout) and sends it as a Pushover push notification.
 # MAGIC
-# MAGIC **Not wired into the job yet**: see `docs/setup.md`, "Daily push notification".
+# MAGIC Runs as the `notify` task of `garmin-daily`, right after the medallion refresh.
+# MAGIC Setup (Pushover account and secrets): `docs/setup.md`, "Daily push notification".
 # MAGIC
 # MAGIC | Secret (scope `garmin`) | Value |
 # MAGIC |-------------------------|-------|
