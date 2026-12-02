@@ -168,3 +168,8 @@ def test_a_wrapped_dns_failure_counts_as_never_sent():
     inner.__cause__ = NameResolutionError("can't resolve api.pushover.net")
     assert _never_sent(WrappedConnectionError(inner))
     assert not _never_sent(TimeoutError("read timed out"))
+
+
+def test_message_text_never_decides_a_retry():
+    from garmin_lakehouse.notify import _never_sent
+    assert not _never_sent(OSError("Failed to resolve? NameResolutionError mentioned in text"))
