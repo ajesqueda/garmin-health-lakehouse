@@ -103,16 +103,43 @@ def decide(runs: list[dict]) -> tuple[str, str]:
     return "start", "no run today: the scheduler didn't start one"
 
 
+DEFAULT_DAYS = 7  # what the daily ingest pulls on its own
+MAX_BACKFILL_DAYS = 45
+
+
+def backfill_days(cli: Cli, job_id: int, now: datetime) -> int:
+    """How many days a restart should pull: back to the last run that refreshed the data.
+
+    The daily ingest pulls 7 days. After an outage longer than that (Databricks Free
+    Edition has blocked runs for 8+ days at a time), a plain restart would leave a
+    gap, so the restart reaches back to the last good run, plus 2 days of overlap.
+    """
+    history = _items(cli(["jobs", "list-runs", "--job-id", str(job_id), "--completed-only",
+                          "--expand-tasks", "--limit", "25"]), "runs")
+    good = [r for r in history if r.get("state", {}).get("result_state") == "SUCCESS"
+            or _data_refreshed(r)]
+    if not good:
+        return 14
+    last = datetime.fromtimestamp(max(r["start_time"] for r in good) / 1000, now.tzinfo)
+    days = (now.date() - last.date()).days + 2
+    return max(DEFAULT_DAYS, min(days, MAX_BACKFILL_DAYS))
+
+
 def ensure(cli: Cli, job_name: str, now: datetime, dry_run: bool = False) -> tuple[str, str]:
     job_id = find_job(cli, job_name)
     runs = _items(cli(["jobs", "list-runs", "--job-id", str(job_id), "--expand-tasks",
                        "--start-time-from", str(start_of_today_ms(now))]), "runs")
     action, reason = decide(runs)
-    if action == "start" and not dry_run:
-        started = cli(["jobs", "run-now", "--no-wait", "--json", json.dumps({"job_id": job_id})])
-        reason += f"; started run {started.get('run_id')}"
-    elif action == "start":
-        reason += " (dry run: nothing started)"
+    if action == "start":
+        days = backfill_days(cli, job_id, now)
+        body = {"job_id": job_id}
+        if days > DEFAULT_DAYS:
+            body["notebook_params"] = {"days": str(days)}
+        if dry_run:
+            reason += f" (dry run: would pull {days} days; nothing started)"
+        else:
+            started = cli(["jobs", "run-now", "--no-wait", "--json", json.dumps(body)])
+            reason += f"; started run {started.get('run_id')} pulling {days} days"
     return action, reason
 
 
