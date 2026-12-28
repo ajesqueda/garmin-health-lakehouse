@@ -342,3 +342,14 @@ def test_the_key_reaches_the_keychain_through_stdin_only(monkeypatch):
     edr.keychain_save("token", "k" * 30)
     assert "k" * 30 in calls[0][1]
     assert all("k" * 30 not in " ".join(cmd) for cmd, _ in calls)
+
+
+def test_setup_uses_the_normal_login_whatever_profile_the_check_uses(monkeypatch, phone):
+    monkeypatch.setattr(edr, "keychain_save", lambda *a: None)
+    asked = []
+
+    def factory(profile):
+        asked.append(profile)
+        return lambda args: secret("a" * 30)
+    assert edr.main(["--profile", "free-pat", "--setup-alerts"], factory) == 0
+    assert asked == ["free"]
