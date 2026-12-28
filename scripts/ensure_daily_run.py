@@ -28,6 +28,7 @@ import base64
 import getpass
 import json
 import re
+import ssl
 import subprocess
 import sys
 import time
@@ -35,6 +36,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 Cli = Callable[[list[str]], object]
@@ -190,12 +192,21 @@ def setup_alerts(cli: Cli, scope: str) -> None:
         keychain_save(account, value)
 
 
+def https_context() -> ssl.SSLContext:
+    """Verified HTTPS on any Python: python.org's macOS builds ship without certificates."""
+    system = Path("/etc/ssl/cert.pem")
+    if ssl.get_default_verify_paths().cafile is None and system.exists():
+        return ssl.create_default_context(cafile=str(system))
+    return ssl.create_default_context()
+
+
 def send_alert(title: str, message: str, read: Callable[[str], str] = keychain_read,
                open_url: Callable = urllib.request.urlopen) -> None:
     """One normal-priority push. Raises RuntimeError without ever quoting a key."""
     form = {"token": read("token"), "user": read("user"), "title": title, "message": message}
     try:
-        with open_url(PUSHOVER_URL, urllib.parse.urlencode(form).encode(), timeout=30) as resp:
+        with open_url(PUSHOVER_URL, urllib.parse.urlencode(form).encode(), timeout=30,
+                      context=https_context()) as resp:
             ok = json.load(resp).get("status") == 1
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"Pushover didn't take it ({type(exc).__name__})") from None
