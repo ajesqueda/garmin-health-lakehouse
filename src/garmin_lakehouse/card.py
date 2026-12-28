@@ -9,14 +9,17 @@
     │ Resting HR        52 ▼   │   colored green when that direction is good
     │ Respiratory rate 14.5 •  │
     │ Sleep performance 86% ▲  │
-    │ Primed. Go hard: ...     │   suggested workout
+    │ WHY  Your HRV was ...    │   coach note, when there is one (see coach.py)
+    │ TODAY  Primed. Go hard.  │   suggested workout
     └──────────────────────────┘
 
-Sized for a picture message (MMS): 720 x 1100 px, well under carriers' size limits.
+Sized for a picture message (MMS): 720 x 1100 px, taller with a note, well under
+carriers' size limits.
 """
 
 from __future__ import annotations
 
+import textwrap
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -68,10 +71,14 @@ def render_card(day: Mapping[str, Any], out: Path) -> Path:
     band = day.get("recovery_band")
     color = BAND_COLORS.get(band, BAND_COLORS[None])
 
-    fig = plt.figure(figsize=(7.2, 11), dpi=100, facecolor=BG)
+    # The card grows downwards to fit the note; everything above it stays put.
+    why = textwrap.wrap(day.get("coach_note") or "", width=60)
+    extra = 4 * len(why) + 7 if why else 0
+
+    fig = plt.figure(figsize=(7.2, 11 + extra / 10), dpi=100, facecolor=BG)
     ax = fig.add_axes((0, 0, 1, 1))
     ax.set_xlim(0, 72)
-    ax.set_ylim(0, 110)
+    ax.set_ylim(-extra, 110)
     ax.axis("off")
 
     ax.text(36, 104, str(day.get("calendar_date", "")), color=MUTED, ha="center",
@@ -106,13 +113,16 @@ def render_card(day: Mapping[str, Any], out: Path) -> Path:
         if i < 3:
             ax.plot([6, 66], [y - 3.3, y - 3.3], color=ROW_LINE, lw=1)
 
-    # Suggested workout, wrapped to the card width.
-    import textwrap
+    if why:
+        ax.text(6, 15, "WHY", color=MUTED, fontsize=12, fontweight="bold", va="center")
+        for j, line in enumerate(why):
+            ax.text(6, 10.5 - j * 4, line, color=TEXT, fontsize=13, va="center")
 
-    ax.text(6, 15, "TODAY", color=color, fontsize=12, fontweight="bold", va="center")
+    # Suggested workout, wrapped to the card width.
+    ax.text(6, 15 - extra, "TODAY", color=color, fontsize=12, fontweight="bold", va="center")
     lines = textwrap.wrap(day.get("suggested_workout") or "", width=42)
     for j, line in enumerate(lines[:3]):
-        ax.text(6, 10.5 - j * 4, line, color=TEXT, fontsize=13, va="center")
+        ax.text(6, 10.5 - extra - j * 4, line, color=TEXT, fontsize=13, va="center")
 
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -139,5 +149,6 @@ def message_text(day: Mapping[str, Any], with_head: bool = True) -> str:
         f"{label} {value}" + (f" {arrow}" if arrow in ("▲", "▼") else "")
         for label, (_, value, arrow, _) in zip(short, driver_rows(day), strict=True)
     )
-    lines = ([head] if with_head else []) + [detail, day.get("suggested_workout") or ""]
-    return "\n".join(lines).strip()
+    lines = ([head] if with_head else []) + [
+        detail, day.get("coach_note") or "", day.get("suggested_workout") or ""]
+    return "\n".join(line for line in lines if line)
