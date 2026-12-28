@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · AI Functions · Pushover · 208 tests on synthetic data · no health data in git
+  PySpark · AI Functions · Pushover · 215 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
@@ -198,6 +198,10 @@ previous 7 days:
 | Sleep performance (hours slept ÷ hours needed) | 25% |
 | Resting HR vs baseline | 20% |
 | Respiratory rate change | 10% |
+
+A day needs last night's HRV or sleep to get a score. Without both (watch not worn
+overnight) the card says **not enough data** instead: resting heart rate alone once scored
+a day 4% and red. `score_status` records `scored`, `calibrating` or `not_enough_data`.
 
 Each row also carries a suggested workout, chosen from the band and the acute:chronic
 training-load ratio. `card.py` renders the result as a dark recovery card: a score ring

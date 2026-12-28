@@ -17,6 +17,10 @@ The score is the weighted average, clipped to 1-99, and banded like this:
 Until there are at least 3 days of HRV history the score is NULL ("calibrating"),
 because a baseline built from one night says very little.
 
+A day with neither HRV nor sleep (the watch wasn't worn overnight) gets no score
+either ("not_enough_data"). Resting heart rate is still reported on such days, and
+on its own it once scored a day 4% and red. `score_status` says which case it is.
+
 This is deliberately a hand-written formula, not a model. It's easy to explain
 and gives the later ML model (issue #6) a benchmark to beat.
 """
@@ -61,14 +65,18 @@ def _weighted(parts: dict[str, Column]) -> Column:
     return F.when(den > 0, num / den)
 
 
-def suggest_workout(band: Column, acwr: Column) -> Column:
+def suggest_workout(band: Column, acwr: Column, status: Column) -> Column:
     """Map recovery band + acute:chronic load ratio to a concrete session."""
     ramping = acwr > 1.3
     # No ratio yet (under 3 weeks of history) is "unknown", not "normal": a green
     # day then gets a solid session, not an all-out one.
     unknown_load = acwr.isNull()
     return (
-        F.when(band.isNull(), "Calibrating: train as usual while your baseline builds.")
+        F.when(
+            status == "not_enough_data",
+            "No HRV or sleep from last night: go by feel, and wear the watch tonight.",
+        )
+        .when(band.isNull(), "Calibrating: train as usual while your baseline builds.")
         .when(
             (band == "green") & ramping,
             "Recovered, but load is ramping fast. Quality over volume: 30-40 min tempo.",
@@ -94,7 +102,14 @@ def recovery_score(gold: DataFrame, sleep_need_hours: float = 8.0) -> DataFrame:
     parts = _components(sleep_need_hours)
     raw = _weighted(parts)
     ready = F.col("baseline_days") >= MIN_BASELINE_DAYS
-    score = F.when(ready, _clip(F.round(raw), 1, 99).cast("int"))
+    # One of the two overnight signals must be there; the rest only refine them.
+    overnight = parts["hrv"].isNotNull() | parts["sleep"].isNotNull()
+    status = (
+        F.when(~F.coalesce(ready, F.lit(False)), "calibrating")
+        .when(~overnight, "not_enough_data")
+        .otherwise("scored")
+    )
+    score = F.when(status == "scored", _clip(F.round(raw), 1, 99).cast("int"))
     band = (
         F.when(score >= GREEN_FROM, "green")
         .when(score >= YELLOW_FROM, "yellow")
@@ -103,6 +118,7 @@ def recovery_score(gold: DataFrame, sleep_need_hours: float = 8.0) -> DataFrame:
     return (
         gold.withColumn("recovery_score", score)
         .withColumn("recovery_band", band)
+        .withColumn("score_status", status)
         .withColumn("sleep_performance_pct", F.round(parts["sleep"]).cast("int"))
         .withColumn("hrv_component", F.round(parts["hrv"], 1))
         .withColumn("sleep_component", F.round(parts["sleep"], 1))
@@ -110,6 +126,7 @@ def recovery_score(gold: DataFrame, sleep_need_hours: float = 8.0) -> DataFrame:
         .withColumn("resp_component", F.round(parts["resp"], 1))
         .withColumn(
             "suggested_workout",
-            suggest_workout(F.col("recovery_band"), F.col("acute_chronic_ratio")),
+            suggest_workout(F.col("recovery_band"), F.col("acute_chronic_ratio"),
+                            F.col("score_status")),
         )
     )

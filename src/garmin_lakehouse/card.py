@@ -59,6 +59,11 @@ def driver_rows(day: Mapping[str, Any]) -> list[tuple[str, str, str, str]]:
     ]
 
 
+def no_score_label(day: Mapping[str, Any]) -> str:
+    """Why there's no score today, for the card, the title and the text."""
+    return "not enough data" if day.get("score_status") == "not_enough_data" else "calibrating"
+
+
 def render_card(day: Mapping[str, Any], out: Path) -> Path:
     """Draw the card for one gold_recovery_score row and save it as PNG."""
     import matplotlib
@@ -97,7 +102,7 @@ def render_card(day: Mapping[str, Any], out: Path) -> Path:
         label = "RECOVERY"
     else:
         ax.text(cx, cy + 1.5, "--", color=TEXT, ha="center", va="center", fontsize=52)
-        label = "CALIBRATING"
+        label = no_score_label(day).upper()
     ax.text(cx, cy - 8, label, color=TEXT, ha="center", va="center", fontsize=13,
             fontweight="bold")
 
@@ -141,7 +146,9 @@ def message_text(day: Mapping[str, Any], with_head: bool = True) -> str:
     """
     score = day.get("recovery_score")
     if score is None:
-        head = "Recovery: calibrating (need 3+ nights of HRV history)"
+        head = f"Recovery: {no_score_label(day)}"
+        if no_score_label(day) == "calibrating":
+            head += " (need 3+ nights of HRV history)"
     else:
         head = f"Recovery {score}% ({(day.get('recovery_band') or '').upper()})"
     short = ["HRV", "RHR", "Resp", "Sleep"]  # SMS-length labels, same order as the card

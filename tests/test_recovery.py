@@ -78,6 +78,29 @@ def test_calibrating_until_three_days_of_history(score):
     assert rows["day3"].recovery_score is not None
 
 
+def test_a_day_without_hrv_or_sleep_gets_no_score(score):
+    # Dec 2026: resting HR alone (watch not worn overnight) scored a day 4% and red.
+    row = score({"d": {"hrv_vs_baseline_pct": None, "sleep_hours": None,
+                       "respiration_delta": None, "resting_hr_delta": 4.6}})["d"]
+    assert row.recovery_score is None and row.recovery_band is None
+    assert row.score_status == "not_enough_data"
+    assert row.suggested_workout.startswith("No HRV or sleep")
+
+
+@pytest.mark.parametrize("missing", ["hrv_vs_baseline_pct", "sleep_hours"])
+def test_one_overnight_signal_is_enough(score, missing):
+    row = score({"d": {missing: None}})["d"]
+    assert row.recovery_score is not None and row.score_status == "scored"
+
+
+def test_calibrating_wins_over_not_enough_data(score):
+    rows = score({
+        "new": {"baseline_days": 0, "hrv_vs_baseline_pct": None, "sleep_hours": None},
+        "unknown": {"baseline_days": None},
+    })
+    assert {r.score_status for r in rows.values()} == {"calibrating"}
+
+
 def test_missing_driver_reweights_instead_of_failing(score):
     row = score({"no_resp": {"respiration_delta": None}})["no_resp"]
     # (0.45*50 + 0.25*100 + 0.20*50) / 0.90
@@ -154,7 +177,16 @@ def test_calibrating_message():
     assert "calibrating" in message_text({"recovery_score": None, "suggested_workout": "x"})
 
 
-@pytest.mark.parametrize("day", [DAY, {**DAY, "recovery_score": None, "recovery_band": None}])
+def test_not_enough_data_message():
+    text = message_text({"recovery_score": None, "score_status": "not_enough_data"})
+    assert text.startswith("Recovery: not enough data") and "calibrating" not in text
+
+
+@pytest.mark.parametrize("day", [
+    DAY,
+    {**DAY, "recovery_score": None, "recovery_band": None},
+    {**DAY, "recovery_score": None, "recovery_band": None, "score_status": "not_enough_data"},
+])
 def test_render_card_writes_a_png(tmp_path, day):
     out = render_card(day, tmp_path / "card.png")
     data = out.read_bytes()
