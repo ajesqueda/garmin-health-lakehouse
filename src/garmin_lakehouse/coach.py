@@ -302,7 +302,7 @@ def with_timeout(ask: Ask, seconds: float) -> Ask:
 def coach_note(
     day: Mapping[str, Any], ask: Ask, recent_scores: Sequence[int] = ()
 ) -> Note | None:
-    """Today's note, or None while the score is still calibrating. Never raises
+    """Today's note, or None when there is no score to explain. Never raises
     because of the model: any failure or rejected answer ends in the template. On an
     ordinary day there's no reason to explain, so the model isn't called at all."""
     if day.get("recovery_score") is None:
