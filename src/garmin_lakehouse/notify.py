@@ -75,12 +75,12 @@ class HttpSession(Protocol):
 
 def build_payload(day: Mapping[str, Any], token: str, user: str) -> dict[str, Any]:
     """Form fields for one notification. Kept separate so it's testable without HTTP."""
-    from garmin_lakehouse.card import message_text
+    from garmin_lakehouse.card import message_text, no_score_label
 
     score = day.get("recovery_score")
     band = (day.get("recovery_band") or "").capitalize()
     if score is None:
-        title = "Recovery: calibrating"
+        title = f"Recovery: {no_score_label(day)}"
     else:
         title = f"Recovery {score}%" + (f" · {band}" if band else "")
     return {

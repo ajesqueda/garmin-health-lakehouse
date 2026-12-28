@@ -60,6 +60,12 @@ def test_red_days_use_normal_priority():
     assert build_payload({**DAY, "recovery_band": "red"}, "t", "u")["priority"] == 0
 
 
+def test_not_enough_data_title_is_quiet():
+    day = {"recovery_score": None, "score_status": "not_enough_data"}
+    payload = build_payload(day, "t", "u")
+    assert payload["title"] == "Recovery: not enough data" and payload["priority"] == -1
+
+
 def test_calibrating_title():
     payload = build_payload({"recovery_score": None, "suggested_workout": "x"}, "t", "u")
     assert payload["title"] == "Recovery: calibrating"
