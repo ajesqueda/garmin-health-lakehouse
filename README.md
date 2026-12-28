@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · AI Functions · Pushover · 243 tests on synthetic data · no health data in git
+  PySpark · AI Functions · Pushover · 271 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
@@ -83,6 +83,7 @@ flowchart LR
   check -- "today's run succeeded, is still<br/>running, or only notify failed" --> ok["log OK"]
   check -- "no run today, or a<br/>data task failed" --> start["start the job once"] --> ingest
   check -- "a manual run already failed" --> leave["leave it, log why"]
+  check -- "still no fresh data<br/>(blocked or failed)" --> alert(["🔔 alert on the phone"])
 ```
 
 <details>
@@ -213,6 +214,9 @@ training-load ratio. `card.py` renders the result as a dark recovery card: a sco
 plus a row per driver with arrows vs baseline. `notify.py` (run by the `notebooks/notify_recovery.py`
 notebook) sends the card as a Pushover push notification: the `notify` task runs every
 morning right after the medallion refresh (setup in [docs/setup.md](docs/setup.md)).
+Red days and scores 20 or more points below your 7-day average ping; the rest arrive quietly
+(`alerts.py`). With `push_mode: alerts` only those mornings send a card, plus any morning
+the widget couldn't be updated.
 Sleep performance is measured against `garmin.sleep_need_hours` (8 by default).
 
 The score is a transparent formula on purpose. It's easy to explain, and it's the
@@ -427,11 +431,12 @@ src/garmin_lakehouse/
   transforms.py                bronze parse, stream-safe silver parse, gold features
   recovery.py                  the 1-99 score, its band and the suggested workout
   card.py                      the recovery card (PNG) and the notification text
+  alerts.py                    red-day and big-drop alerts, and which mornings push
   notify.py                    Pushover sender: retries only when the card wasn't taken
   health_markov.py             CLI: sleep + HRV -> state -> Markov odds for tomorrow
 scripts/
   create_garmin_tokens.py      one-time local login that saves reusable tokens
-  ensure_daily_run.py          9:07 check: start the job if the scheduler skipped it
+  ensure_daily_run.py          9:07 check: start the job if it was skipped, alert if that fails
   make_readme_assets.py        draws the animated SVGs in this README
 docs/assets/                   pipeline.svg, phone.svg, daily.svg
 tests/                         pytest + local Spark on synthetic data
@@ -447,5 +452,4 @@ tests/                         pytest + local Spark on synthetic data
   suggested workout, live since 2026-12-01 ([#7](https://github.com/ajesqueda/garmin-health-lakehouse/issues/7),
   [#8](https://github.com/ajesqueda/garmin-health-lakehouse/issues/8))
 - ⏳ **Next:** an open-source model that has to beat the formula
-  ([#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6)), and an alert when
-  the morning check logs an error
+  ([#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6))
