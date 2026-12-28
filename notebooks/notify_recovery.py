@@ -18,6 +18,7 @@
 # MAGIC |-------------------------|-------|
 # MAGIC | `pushover_token` | the Pushover application's API token |
 # MAGIC | `pushover_user` | your Pushover user key |
+# MAGIC | `widget_github_token` | optional: write access to the private widget repo |
 
 # COMMAND ----------
 
@@ -33,6 +34,7 @@ dbutils.widgets.text("src", "", "Bundle src/ path")
 dbutils.widgets.text("table", "workspace.garmin.gold_recovery_score", "Score table")
 dbutils.widgets.text("secret_scope", "garmin", "Secret scope")
 dbutils.widgets.text("timezone", "America/Chicago", "Local timezone")
+dbutils.widgets.text("widget_repo", "", "Private GitHub repo for the phone widget (empty = off)")
 dbutils.widgets.text("coach_table", "workspace.garmin.gold_coach_note", "Coach note table")
 dbutils.widgets.text("coach_model", "databricks-meta-llama-3-3-70b-instruct", "Model endpoint")
 
@@ -40,6 +42,7 @@ src = dbutils.widgets.get("src")
 table = dbutils.widgets.get("table")
 scope = dbutils.widgets.get("secret_scope")
 timezone = dbutils.widgets.get("timezone")
+widget_repo = dbutils.widgets.get("widget_repo")
 coach_table = dbutils.widgets.get("coach_table")
 coach_model = dbutils.widgets.get("coach_model")
 
@@ -57,6 +60,7 @@ if src:
 from garmin_lakehouse.card import render_card
 from garmin_lakehouse.coach import coach_note, with_timeout
 from garmin_lakehouse.notify import send_card
+from garmin_lakehouse.widget import publish, widget_payload
 
 # COMMAND ----------
 
@@ -128,6 +132,29 @@ if note:
         save_note(note)
     except Exception as exc:
         print(f"coach note not saved: {type(exc).__name__}")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## The home screen widget
+# MAGIC Publishes the same readings as one JSON file in a private GitHub repo, which the iPhone
+# MAGIC widget reads (`widget/recovery-widget.js`). It runs before the push, so a Pushover
+# MAGIC problem can't leave the widget on yesterday, and its own failure is only logged.
+
+# COMMAND ----------
+
+if widget_repo:
+    try:
+        publish(
+            widget_payload(day, datetime.now(ZoneInfo(timezone))),
+            widget_repo,
+            dbutils.secrets.get(scope, "widget_github_token"),
+        )
+        print("widget data published")
+    except Exception as exc:
+        # PublishError texts are ours; anything else could quote a request.
+        detail = f": {exc}" if type(exc).__name__ == "PublishError" else ""
+        print(f"widget not updated: {type(exc).__name__}{detail}")
 
 # COMMAND ----------
 

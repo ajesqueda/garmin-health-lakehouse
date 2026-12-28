@@ -208,6 +208,36 @@ SELECT calendar_date, source, rejected FROM workspace.garmin.gold_coach_note ORD
 `source` is `llm` or `template`. The run output prints only the source and the rejection
 reasons, never the note.
 
+## iPhone widget
+
+The `notify` task can also publish the card as one JSON file in a **private** GitHub repo,
+and `widget/recovery-widget.js` draws it on the home or lock screen with the free
+[Scriptable](https://scriptable.app) app. The phone never holds a Databricks credential.
+
+1. Create a private repo for the data and set `widget_repo` (in `databricks.yml`) and `REPO`
+   (at the top of the script) to its `owner/name`. An empty `widget_repo` turns this off, and
+   the job refuses to publish to a public repo.
+2. On GitHub, under Settings > Developer settings > Fine-grained tokens, create two tokens.
+   Give each access to **only that repo**, with the **Contents** permission:
+   - job token: *Read and write*
+   - phone token: *Read-only*
+3. Store the job token, pasting it at the prompt, then deploy:
+
+   ```bash
+   databricks secrets put-secret garmin widget_github_token --profile free
+   databricks bundle deploy --profile free
+   ```
+
+4. On the iPhone, install Scriptable, add a script with the contents of
+   `widget/recovery-widget.js`, and run it once. It asks for the phone token and keeps it in
+   the Keychain.
+5. Add a Scriptable widget (small or medium) to the home screen, then touch and hold it,
+   choose Edit Widget and pick the script.
+
+iOS decides when a widget refreshes, so a new score can take a while to appear. Until it
+does, the older card is shown in grey with its date. Both tokens expire on the date you
+choose; the widget says so when its own does, and the job logs `GitHub answered 401`.
+
 ## Fallback: ingest from your laptop
 
 If serverless compute can't reach Garmin from your workspace, run ingestion locally and
