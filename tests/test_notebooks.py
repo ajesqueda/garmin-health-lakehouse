@@ -38,6 +38,8 @@ def undefined_names(path: Path) -> list[str]:
                 defined.add(node.name)
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
                 defined.add(node.id)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                defined.add(node.name)
             elif isinstance(node, ast.arg):
                 defined.add(node.arg)
         for node in ast.walk(tree):

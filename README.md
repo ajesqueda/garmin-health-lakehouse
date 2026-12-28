@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · Pushover · 165 tests on synthetic data · no health data in git
+  PySpark · AI Functions · Pushover · 208 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
@@ -20,6 +20,7 @@ workout.
   <a href="#how-a-morning-runs">How a morning runs</a> ·
   <a href="#the-medallion">The medallion</a> ·
   <a href="#recovery-score">Recovery score</a> ·
+  <a href="#the-coach-note">Coach note</a> ·
   <a href="#results">Results</a> ·
   <a href="#how-to-run">How to run</a>
 </p>
@@ -45,6 +46,9 @@ that's good (HRV up, resting HR down), red when it isn't. No arrow means normal.
 - 🟡 **34–66** maintaining, moderate strain
 - 🔴 **1–33** rest is what the body needs
 
+**The coach note** says *why* in a sentence: a model hosted in Databricks words it, and
+code checks it against the numbers first ([how](#the-coach-note)).
+
 **The suggestion** comes from the band and the acute:chronic training-load ratio, so a
 green day after a big ramp in load still says "quality over volume".
 
@@ -66,7 +70,7 @@ flowchart LR
   subgraph job["Databricks job garmin-daily · 7:00 AM Central"]
     ingest["<b>ingest</b><br/>Garmin → landing JSON<br/>(last 7 days, recent 2 re-pulled)"]
     medallion["<b>medallion</b><br/>bronze → silver → gold → score"]
-    notify["<b>notify</b><br/>card → Pushover"]
+    notify["<b>notify</b><br/>coach note → card → Pushover"]
     ingest --> medallion --> notify
   end
   notify --> phone(["📱 recovery card"])
@@ -105,6 +109,7 @@ deduplication, typing and history.
 | 🥈 **Silver** | `silver_daily_summary`, `silver_sleep`, `silver_hrv`, `silver_training_readiness` | typed rows; Auto CDC with **SCD type 2** keyed on the day, so a late sync opens a new version only when a value really changes |
 | 🥈 **Silver** | `silver_activities` | one row per workout; **SCD type 1** keyed on `activity_id` (a re-fetch overwrites it) |
 | 🥇 **Gold** | `gold_daily_recovery`, `gold_recovery_score` | materialized views: one row per day, last night vs the previous 7, training load, the score and the suggestion |
+| 🥇 **Gold** | `gold_coach_note` | table written by the `notify` task: each day's checked note and its source |
 
 <details>
 <summary><b>The pipeline in text, with the table types</b></summary>
@@ -204,6 +209,62 @@ Sleep performance is measured against `garmin.sleep_need_hours` (8 by default).
 The score is a transparent formula on purpose. It's easy to explain, and it's the
 benchmark the open-source model in [#6](https://github.com/ajesqueda/garmin-health-lakehouse/issues/6)
 has to beat.
+
+</details>
+
+## The coach note
+
+One or two sentences on why today's score is what it is, for example (synthetic numbers):
+
+> Your HRV was 12.4% above your 7-day baseline, which lifted your score, but resting
+> heart rate 2.2 bpm above baseline held it back.
+
+**Python calculates, the model only explains.** The score, the band and the suggested
+workout are fixed before the model is asked, and nothing it writes can change them.
+
+```mermaid
+flowchart LR
+  row["today's gold row"] --> facts["<b>facts()</b><br/>rounded, in words,<br/>reasons ranked"]
+  facts --> model["<b>Llama 3.3 70B</b><br/>ai_query, inside the workspace"]
+  model --> check{"<b>check_note()</b>"}
+  check -- "passes" --> card(["card + gold_coach_note"])
+  check -- "rejected: one retry,<br/>told what was wrong" --> model
+  check -- "rejected twice, slow<br/>or unavailable" --> template["template"] --> card
+```
+
+<details>
+<summary><b>What gets a note rejected</b></summary>
+
+- a number that isn't in the facts for the measure it's attached to
+- the wrong direction ("HRV below baseline" when it was above, or any direction for a
+  measure in its normal range)
+- "helped" where the measure hurt the score, or the other way round
+- the wrong band color, or a word for size the code can't verify ("slightly")
+- training advice or a health conclusion
+- more than two sentences or 260 characters
+
+It's a strict filter, not proof that a sentence is true: when in doubt it rejects, and the
+template takes over. `gold_coach_note` keeps each day's note, where it came from and the
+rejection reasons.
+
+</details>
+
+<details>
+<summary><b>What replaying 20 real days changed</b></summary>
+
+The first version passed 16 of 20 days. Reading the output showed problems a pass rate
+hides:
+
+- All 4 rejections were correct notes: the checker didn't know "you scored 75%" was about
+  the score.
+- Nothing checked "helped" and "hurt", and the prompt listed measures in their normal range
+  as reasons, so some accepted notes blamed the wrong thing. Now a measure needs to be out
+  of its range and to have moved the score by 2 points.
+- On an ordinary day there's nothing to explain, so the model isn't called.
+
+After the fixes the model wrote 16 of the 20 notes, all accepted the first time, and the
+other 4 were ordinary days. That's the same 20 days the rules were tuned on, so it's a
+sanity check rather than an accuracy figure.
 
 </details>
 

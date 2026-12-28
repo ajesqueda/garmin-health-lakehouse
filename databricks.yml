@@ -15,6 +15,10 @@ variables:
     description: Secret scope holding Garmin credentials (see docs/setup.md)
     default: garmin
 
+  coach_model:
+    description: Databricks-hosted model that words the daily coach note
+    default: databricks-meta-llama-3-3-70b-instruct
+
 resources:
   schemas:
     garmin:
@@ -95,6 +99,9 @@ resources:
               table: ${var.catalog}.${resources.schemas.garmin.name}.gold_recovery_score
               secret_scope: ${var.secret_scope}
               timezone: America/Chicago
+              # One or two checked sentences on why the score is what it is (coach.py).
+              coach_table: ${var.catalog}.${resources.schemas.garmin.name}.gold_coach_note
+              coach_model: ${var.coach_model}
 
 targets:
   free:

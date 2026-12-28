@@ -194,6 +194,20 @@ through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` n
    Green and yellow days arrive quietly; red days ping normally. If today's row
    isn't there yet (the watch hasn't synced), the task says so and sends nothing.
 
+### The coach note
+
+The same task asks a model hosted in the workspace for the "why" sentence on the card, so
+there's no extra key to set up and the readings stay in Databricks. The default is
+`databricks-meta-llama-3-3-70b-instruct`; to use another hosted model, deploy with
+`--var coach_model=<endpoint>`. To see where recent notes came from:
+
+```sql
+SELECT calendar_date, source, rejected FROM workspace.garmin.gold_coach_note ORDER BY 1 DESC
+```
+
+`source` is `llm` or `template`. The run output prints only the source and the rejection
+reasons, never the note.
+
 ## Fallback: ingest from your laptop
 
 If serverless compute can't reach Garmin from your workspace, run ingestion locally and
