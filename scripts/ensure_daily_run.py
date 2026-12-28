@@ -15,7 +15,7 @@ morning from your own computer (launchd on a Mac, see docs/setup.md):
 
     python scripts/ensure_daily_run.py --profile free-pat
     python scripts/ensure_daily_run.py --profile free-pat --dry-run
-    python scripts/ensure_daily_run.py --profile free --setup-alerts   # once
+    python scripts/ensure_daily_run.py --setup-alerts   # once
 
 Standard library only. It calls the Databricks CLI, so the profile needs a login
 that doesn't expire after a week: a personal access token profile.
@@ -251,11 +251,14 @@ def main(argv: list[str] | None = None, cli_factory: Callable[[str], Cli] = data
     parser.add_argument("--setup-alerts", action="store_true",
                         help="save the Pushover keys in the Keychain and send a test alert")
     parser.add_argument("--secret-scope", default="garmin")
+    # Not --profile: an access token made for the daily check can't read secrets.
+    parser.add_argument("--login-profile", default="free",
+                        help="normal CLI login, used only by --setup-alerts")
     args = parser.parse_args(argv)
 
     if args.setup_alerts:
         try:
-            setup_alerts(cli_factory(args.profile), args.secret_scope)
+            setup_alerts(cli_factory(args.login_profile), args.secret_scope)
             alert("Garmin alerts are on", "You'll get this only when a morning has no new data.")
         except RuntimeError as exc:
             print(f"ERROR {exc}")
