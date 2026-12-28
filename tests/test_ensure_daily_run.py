@@ -2,6 +2,7 @@ import base64
 import importlib.util
 import io
 import json
+import ssl
 import subprocess
 import urllib.parse
 from datetime import datetime
@@ -294,7 +295,8 @@ def test_an_alert_that_cant_be_sent_is_logged_and_keeps_the_exit_code(capsys):
 def test_send_alert_posts_to_pushover_and_never_quotes_a_key():
     seen = {}
 
-    def opened(url, data, timeout):
+    def opened(url, data, timeout, context):
+        assert context.verify_mode == ssl.CERT_REQUIRED
         seen.update(url=url, form=dict(urllib.parse.parse_qsl(data.decode())))
         return io.BytesIO(b'{"status": 1}')
     edr.send_alert("Title", "Body", read=lambda a: f"key-{a}", open_url=opened)
@@ -302,7 +304,7 @@ def test_send_alert_posts_to_pushover_and_never_quotes_a_key():
     assert seen["form"] == {"token": "key-token", "user": "key-user",
                             "title": "Title", "message": "Body"}
 
-    def refused(url, data, timeout):
+    def refused(url, data, timeout, context):
         raise OSError(f"bad request {data!r}")
     with pytest.raises(RuntimeError) as err:
         edr.send_alert("Title", "Body", read=lambda a: f"key-{a}", open_url=refused)
