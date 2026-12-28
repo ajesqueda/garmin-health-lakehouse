@@ -15,7 +15,7 @@ morning from your own computer (launchd on a Mac, see docs/setup.md):
 
     python scripts/ensure_daily_run.py --profile free-pat
     python scripts/ensure_daily_run.py --profile free-pat --dry-run
-    python scripts/ensure_daily_run.py --profile free-pat --setup-alerts   # once
+    python scripts/ensure_daily_run.py --profile free --setup-alerts   # once
 
 Standard library only. It calls the Databricks CLI, so the profile needs a login
 that doesn't expire after a week: a personal access token profile.
