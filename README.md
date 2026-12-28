@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · AI Functions · Pushover ·  tests on synthetic data · no health data in git
+  PySpark · AI Functions · Pushover · 208 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
