@@ -1,6 +1,9 @@
+import base64
 import importlib.util
+import io
 import json
 import subprocess
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -14,6 +17,16 @@ spec.loader.exec_module(edr)
 
 CHICAGO = ZoneInfo("America/Chicago")
 NOW = datetime(2026, 11, 20, 9, 7, tzinfo=CHICAGO)
+BLOCKED = "Error: Triggering new runs for organization 123 is currently disabled temporarily."
+
+
+@pytest.fixture(autouse=True)
+def phone(monkeypatch):
+    """No test waits, and none can reach Pushover or the Keychain: alerts land here."""
+    sent = []
+    monkeypatch.setattr(edr.main, "__defaults__", (
+        *edr.main.__defaults__[:-2], lambda s: None, lambda *a: sent.append(a)))
+    return sent
 
 
 def run(run_id, trigger="PERIODIC", life="TERMINATED", result=None):
@@ -24,8 +37,9 @@ def run(run_id, trigger="PERIODIC", life="TERMINATED", result=None):
 
 
 class FakeCli:
-    def __init__(self, runs, jobs=None, history=None):
+    def __init__(self, runs, jobs=None, history=None, ending=None):
         self.runs = runs
+        self.ending = list(ending or [run(999, "ONE_TIME", result="SUCCESS")])
         self.history = history if history is not None else []
         self.jobs = jobs if jobs is not None else [{"job_id": 42, "settings": {}}]
         self.calls = []
@@ -41,6 +55,11 @@ class FakeCli:
             self.started_with = json.loads(args[args.index("--json") + 1])
             assert self.started_with["job_id"] == 42
             return {"run_id": 999}
+        if args[:2] == ["jobs", "get-run"]:
+            answer = self.ending.pop(0) if len(self.ending) > 1 else self.ending[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         raise AssertionError(args)
 
     def started(self):
@@ -206,3 +225,120 @@ def test_dry_run_says_how_far_back_it_would_pull():
     cli = FakeCli(runs=[], history=[done(5, 5)])
     _, reason = edr.ensure(cli, "garmin-daily", NOW, dry_run=True)
     assert "would pull 17 days" in reason and cli.started_with is None
+
+
+def check(cli, argv=()):
+    return edr.main(list(argv), lambda profile: cli, lambda tz: NOW)
+
+
+def test_a_blocked_morning_sends_one_alert_without_the_raw_error(phone, capsys):
+    class Blocked(FakeCli):
+        def __call__(self, args):
+            if args[:2] == ["jobs", "run-now"]:
+                raise RuntimeError(BLOCKED)
+            return super().__call__(args)
+
+    assert check(Blocked(runs=[])) == 1
+    (title, message), = phone
+    assert title == "No new Garmin data today"
+    assert "blocking new runs" in message and "123" not in message
+    assert "[alert sent]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("runs", [[run(1, result="SUCCESS")], [run(1, life="RUNNING")]])
+def test_a_good_morning_sends_nothing(phone, runs):
+    assert check(FakeCli(runs=runs)) == 0 and phone == []
+
+
+def test_a_restart_that_works_sends_nothing(phone, capsys):
+    cli = FakeCli(runs=[], ending=[run(999, life="RUNNING"), RuntimeError("no answer"),
+                                   run(999, result="SUCCESS")])
+    assert check(cli) == 0 and phone == []
+    assert "it succeeded" in capsys.readouterr().out
+
+
+def test_a_restart_that_fails_is_an_alert(phone):
+    assert check(FakeCli(runs=[], ending=[run(999, result="FAILED")])) == 1
+    assert "failed too" in phone[0][1]
+
+
+def test_a_restart_where_only_the_card_failed_is_not_an_alert(phone):
+    ended = {**run(999, result="FAILED"), "tasks": tasks(ingest="SUCCESS", notify="FAILED")}
+    assert check(FakeCli(runs=[], ending=[ended])) == 0 and phone == []
+
+
+def test_a_slow_restart_stops_being_watched_without_an_alert(phone, capsys):
+    cli = FakeCli(runs=[], ending=[run(999, life="RUNNING")])
+    assert check(cli) == 0 and phone == []
+    assert "still running after 15 min" in capsys.readouterr().out
+
+
+def test_a_failed_manual_run_is_an_alert(phone):
+    assert check(FakeCli(runs=[run(2, "ONE_TIME", result="FAILED")])) == 2
+    assert "manual run failed" in phone[0][1]
+
+
+def test_dry_run_never_alerts(phone):
+    assert check(FakeCli(runs=[run(2, "ONE_TIME", result="FAILED")]), ["--dry-run"]) == 2
+    assert phone == []
+
+
+def test_an_alert_that_cant_be_sent_is_logged_and_keeps_the_exit_code(capsys):
+    def no_keys(*a):
+        raise RuntimeError("alerts aren't set up")
+    code = edr.main([], lambda p: FakeCli(runs=[], jobs=[]), lambda tz: NOW, alert=no_keys)
+    out = capsys.readouterr().out
+    assert code == 1 and "[no alert: alerts aren't set up]" in out and out.count("\n") == 1
+
+
+def test_send_alert_posts_to_pushover_and_never_quotes_a_key():
+    seen = {}
+
+    def opened(url, data, timeout):
+        seen.update(url=url, form=dict(urllib.parse.parse_qsl(data.decode())))
+        return io.BytesIO(b'{"status": 1}')
+    edr.send_alert("Title", "Body", read=lambda a: f"key-{a}", open_url=opened)
+    assert seen["url"] == edr.PUSHOVER_URL
+    assert seen["form"] == {"token": "key-token", "user": "key-user",
+                            "title": "Title", "message": "Body"}
+
+    def refused(url, data, timeout):
+        raise OSError(f"bad request {data!r}")
+    with pytest.raises(RuntimeError) as err:
+        edr.send_alert("Title", "Body", read=lambda a: f"key-{a}", open_url=refused)
+    assert "key-" not in str(err.value)
+
+
+def secret(value):
+    return {"value": base64.b64encode(value.encode()).decode()}
+
+
+def test_setup_copies_the_keys_and_sends_a_test_alert(monkeypatch, phone, capsys):
+    saved = {}
+    monkeypatch.setattr(edr, "keychain_save", saved.__setitem__)
+    keys = {"pushover_token": "a" * 30, "pushover_user": "u" * 30}
+    assert check(lambda args: secret(keys[args[3]]), ["--setup-alerts"]) == 0
+    assert saved == {"token": "a" * 30, "user": "u" * 30}
+    assert len(phone) == 1 and "aaa" not in capsys.readouterr().out
+
+
+def test_setup_asks_when_databricks_wont_give_the_key_and_checks_its_shape(monkeypatch, capsys):
+    monkeypatch.setattr(edr, "keychain_save", lambda *a: pytest.fail("saved a bad key"))
+    monkeypatch.setattr(edr.getpass, "getpass", lambda prompt: "x; delete-keychain")
+
+    def denied(args):
+        raise RuntimeError("denied")
+    assert check(denied, ["--setup-alerts"]) == 1
+    assert "isn't 30 letters and digits" in capsys.readouterr().out
+
+
+def test_the_key_reaches_the_keychain_through_stdin_only(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs.get("input")))
+        return subprocess.CompletedProcess(cmd, 0, stdout="k" * 30 + "\n", stderr="")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    edr.keychain_save("token", "k" * 30)
+    assert "k" * 30 in calls[0][1]
+    assert all("k" * 30 not in " ".join(cmd) for cmd, _ in calls)

@@ -9,9 +9,13 @@ morning from your own computer (launchd on a Mac, see docs/setup.md):
 - no run today, or only failed ones -> start one, at most once per day
 - a manual run already failed today -> leave it alone and say so (a canceled one
   doesn't count: someone stopped it, it didn't break)
+- a run it started is watched to the end, for up to 15 minutes
+- no fresh data after all that -> one Pushover alert to your phone. It has to come from
+  here: when Databricks blocks runs, nothing inside Databricks can report it.
 
     python scripts/ensure_daily_run.py --profile free-pat
     python scripts/ensure_daily_run.py --profile free-pat --dry-run
+    python scripts/ensure_daily_run.py --profile free-pat --setup-alerts   # once
 
 Standard library only. It calls the Databricks CLI, so the profile needs a login
 that doesn't expire after a week: a personal access token profile.
@@ -20,9 +24,15 @@ that doesn't expire after a week: a personal access token profile.
 from __future__ import annotations
 
 import argparse
+import base64
+import getpass
 import json
+import re
 import subprocess
 import sys
+import time
+import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -35,6 +45,11 @@ FINISHED = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
 # for them would re-ingest for nothing and could send a second phone card.
 OPTIONAL_TASKS = {"notify"}
 TIMEOUT_S = 120
+WATCH_S, POLL_S = 15 * 60, 30  # a normal run takes about 4 minutes
+
+PUSHOVER_URL = "https://api.pushover.net/1/messages.json"
+KEYCHAIN = "garmin-pushover"  # macOS Keychain service; accounts "token" and "user"
+KEY_FORMAT = re.compile(r"[A-Za-z0-9]{30}")  # Pushover tokens and user keys
 
 
 def databricks_cli(profile: str) -> Cli:
@@ -125,7 +140,85 @@ def backfill_days(cli: Cli, job_id: int, now: datetime) -> int:
     return max(DEFAULT_DAYS, min(days, MAX_BACKFILL_DAYS))
 
 
-def ensure(cli: Cli, job_name: str, now: datetime, dry_run: bool = False) -> tuple[str, str]:
+def watch(cli: Cli, run_id: int, sleep: Callable[[float], None]) -> tuple[str, str]:
+    """Follow a run this script started: ("start" | "failed", how it ended)."""
+    for _ in range(WATCH_S // POLL_S):
+        sleep(POLL_S)
+        try:
+            run = cli(["jobs", "get-run", str(run_id)])
+        except RuntimeError:
+            continue  # one unanswered check says nothing about the run
+        state = run.get("state", {})
+        if state.get("life_cycle_state") in FINISHED:
+            if state.get("result_state") == "SUCCESS":
+                return "start", "it succeeded"
+            if failed := _data_refreshed(run):
+                return "start", f"it refreshed the data; only {', '.join(failed)} failed"
+            return "failed", f"it ended {state.get('result_state') or 'without a result'}"
+    return "start", f"still running after {WATCH_S // 60} min"
+
+
+def keychain_read(account: str) -> str:
+    proc = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN,
+                           "-a", account, "-w"], capture_output=True, text=True, timeout=30)
+    if proc.returncode != 0:
+        raise RuntimeError("alerts aren't set up (run once with --setup-alerts)")
+    return proc.stdout.strip()
+
+
+def keychain_save(account: str, value: str) -> None:
+    # Through stdin (-i), so the key never shows up in the process list.
+    proc = subprocess.run(["security", "-i"], capture_output=True, text=True, timeout=30,
+                          input=f"add-generic-password -U -s {KEYCHAIN} -a {account} -w {value}\n")
+    if proc.returncode != 0 or keychain_read(account) != value:
+        raise RuntimeError(f"couldn't save the Pushover {account} in the Keychain")
+
+
+def setup_alerts(cli: Cli, scope: str) -> None:
+    """Copy the job's two Pushover keys from the secret scope into the Mac's Keychain.
+
+    Kept on the Mac because the alert matters most when Databricks isn't answering.
+    """
+    for account in ("token", "user"):
+        try:
+            secret = cli(["secrets", "get-secret", scope, f"pushover_{account}"])
+            value = base64.b64decode(secret["value"]).decode().strip()
+        except (RuntimeError, KeyError, ValueError):
+            value = getpass.getpass(f"Couldn't read it from Databricks. Pushover {account}: ")
+        if not KEY_FORMAT.fullmatch(value):
+            raise RuntimeError(f"that Pushover {account} isn't 30 letters and digits")
+        keychain_save(account, value)
+
+
+def send_alert(title: str, message: str, read: Callable[[str], str] = keychain_read,
+               open_url: Callable = urllib.request.urlopen) -> None:
+    """One normal-priority push. Raises RuntimeError without ever quoting a key."""
+    form = {"token": read("token"), "user": read("user"), "title": title, "message": message}
+    try:
+        with open_url(PUSHOVER_URL, urllib.parse.urlencode(form).encode(), timeout=30) as resp:
+            ok = json.load(resp).get("status") == 1
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"Pushover didn't take it ({type(exc).__name__})") from None
+    if not ok:
+        raise RuntimeError("Pushover rejected it")
+
+
+def alert_text(action: str, reason: str) -> str:
+    """What the phone says. Fixed sentences: the raw error stays in the Mac's log."""
+    if "currently disabled" in reason:
+        why = "Databricks is blocking new runs for now. The check tries again tomorrow."
+    elif action == "failed":
+        why = "I started the job again and that run failed too."
+    elif action == "leave":
+        why = "A manual run failed today, so I didn't start another."
+    else:
+        why = "I couldn't check or start the job (expired token, or no connection?)."
+    return f"{why} The widget shows an older score until a run succeeds."
+
+
+def ensure(cli: Cli, job_name: str, now: datetime, dry_run: bool = False,
+           sleep: Callable[[float], None] | None = None) -> tuple[str, str]:
+    """Start today's run if it's missing. With `sleep`, also watch it finish."""
     job_id = find_job(cli, job_name)
     runs = _items(cli(["jobs", "list-runs", "--job-id", str(job_id), "--expand-tasks",
                        "--start-time-from", str(start_of_today_ms(now))]), "runs")
@@ -140,27 +233,51 @@ def ensure(cli: Cli, job_name: str, now: datetime, dry_run: bool = False) -> tup
         else:
             started = cli(["jobs", "run-now", "--no-wait", "--json", json.dumps(body)])
             reason += f"; started run {started.get('run_id')} pulling {days} days"
+            if sleep:
+                action, ending = watch(cli, started["run_id"], sleep)
+                reason += f"; {ending}"
     return action, reason
 
 
 def main(argv: list[str] | None = None, cli_factory: Callable[[str], Cli] = databricks_cli,
-         clock: Callable[[ZoneInfo], datetime] = datetime.now) -> int:
+         clock: Callable[[ZoneInfo], datetime] = datetime.now,
+         sleep: Callable[[float], None] = time.sleep,
+         alert: Callable[[str, str], None] = send_alert) -> int:
     parser = argparse.ArgumentParser(description="Start the daily Garmin job if it hasn't run")
     parser.add_argument("--profile", default="free-pat")
     parser.add_argument("--job-name", default="garmin-daily")
     parser.add_argument("--timezone", default="America/Chicago")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--setup-alerts", action="store_true",
+                        help="save the Pushover keys in the Keychain and send a test alert")
+    parser.add_argument("--secret-scope", default="garmin")
     args = parser.parse_args(argv)
+
+    if args.setup_alerts:
+        try:
+            setup_alerts(cli_factory(args.profile), args.secret_scope)
+            alert("Garmin alerts are on", "You'll get this only when a morning has no new data.")
+        except RuntimeError as exc:
+            print(f"ERROR {exc}")
+            return 1
+        print("Keys saved in the Keychain; test alert sent")
+        return 0
 
     now = clock(ZoneInfo(args.timezone))
     stamp = now.strftime("%Y-%m-%d %H:%M %Z")
     try:
-        action, reason = ensure(cli_factory(args.profile), args.job_name, now, args.dry_run)
+        action, reason = ensure(cli_factory(args.profile), args.job_name, now, args.dry_run,
+                                sleep)
     except (RuntimeError, ValueError, KeyError) as exc:
-        print(f"{stamp} ERROR {exc}")
-        return 1
+        action, reason = "error", str(exc)
+    if action in ("error", "failed", "leave") and not args.dry_run:
+        try:
+            alert("No new Garmin data today", alert_text(action, reason))
+            reason += " [alert sent]"
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            reason += f" [no alert: {exc}]"
     print(f"{stamp} {action.upper()} {reason}")
-    return 2 if action == "leave" else 0
+    return {"error": 1, "failed": 1, "leave": 2}.get(action, 0)
 
 
 if __name__ == "__main__":
