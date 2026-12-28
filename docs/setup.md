@@ -163,10 +163,11 @@ already failed.
 4. **Turn on the missed-run alert** (needs the Pushover keys from the next section):
 
    ```bash
-   python3 scripts/ensure_daily_run.py --profile free --setup-alerts
+   python3 scripts/ensure_daily_run.py --setup-alerts
    ```
 
-   Use your normal login here: the access token profile may not be allowed to read secrets.
+   It uses your normal login (`--login-profile`, `free` by default), because the access token
+   profile may not be allowed to read secrets.
    It copies the two Pushover keys from the secret scope into your Mac's Keychain (or asks
    for them if it can't read them) and sends one test alert. From then on, a morning that
    ends with no fresh data sends one alert: Databricks refused to start the job, the restart
