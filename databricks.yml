@@ -19,6 +19,10 @@ variables:
     description: Databricks-hosted model that words the daily coach note
     default: databricks-meta-llama-3-3-70b-instruct
 
+  widget_repo:
+    description: Private GitHub repo (owner/name) for the phone widget's data; empty turns it off
+    default: ""
+
 resources:
   schemas:
     garmin:
@@ -102,10 +106,13 @@ resources:
               # One or two checked sentences on why the score is what it is (coach.py).
               coach_table: ${var.catalog}.${resources.schemas.garmin.name}.gold_coach_note
               coach_model: ${var.coach_model}
+              widget_repo: ${var.widget_repo}
 
 targets:
   free:
     default: true
+    variables:
+      widget_repo: ajesqueda/garmin-widget-data
     workspace:
       # CLI profile created with `databricks auth login --profile free`
       profile: free
