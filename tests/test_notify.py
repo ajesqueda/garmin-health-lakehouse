@@ -60,6 +60,17 @@ def test_red_days_use_normal_priority():
     assert build_payload({**DAY, "recovery_band": "red"}, "t", "u")["priority"] == 0
 
 
+def test_an_alert_leads_the_body_and_pings():
+    payload = build_payload({**DAY, "recovery_band": "yellow"}, "t", "u", alert="Down 22 points.")
+    assert payload["message"].startswith("Down 22 points.\nHRV") and payload["priority"] == 0
+
+
+def test_send_card_passes_the_alert_on(png):
+    session = FakeSession()
+    send_card(DAY, png, "t", "u", session=session, alert="Red day.")
+    assert session.calls[0]["data"]["message"].startswith("Red day.")
+
+
 def test_not_enough_data_title_is_quiet():
     day = {"recovery_score": None, "score_status": "not_enough_data"}
     payload = build_payload(day, "t", "u")

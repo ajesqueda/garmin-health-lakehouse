@@ -23,6 +23,10 @@ variables:
     description: Private GitHub repo (owner/name) for the phone widget's data; empty turns it off
     default: ""
 
+  push_mode:
+    description: Which mornings get a phone card - daily, or alerts (red days and big drops)
+    default: daily
+
 resources:
   schemas:
     garmin:
@@ -107,6 +111,7 @@ resources:
               coach_table: ${var.catalog}.${resources.schemas.garmin.name}.gold_coach_note
               coach_model: ${var.coach_model}
               widget_repo: ${var.widget_repo}
+              push_mode: ${var.push_mode}
 
 targets:
   free:

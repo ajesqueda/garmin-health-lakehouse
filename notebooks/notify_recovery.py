@@ -35,6 +35,7 @@ dbutils.widgets.text("table", "workspace.garmin.gold_recovery_score", "Score tab
 dbutils.widgets.text("secret_scope", "garmin", "Secret scope")
 dbutils.widgets.text("timezone", "America/Chicago", "Local timezone")
 dbutils.widgets.text("widget_repo", "", "Private GitHub repo for the phone widget (empty = off)")
+dbutils.widgets.text("push_mode", "daily", "daily, or alerts (red days and big drops only)")
 dbutils.widgets.text("coach_table", "workspace.garmin.gold_coach_note", "Coach note table")
 dbutils.widgets.text("coach_model", "databricks-meta-llama-3-3-70b-instruct", "Model endpoint")
 
@@ -43,6 +44,7 @@ table = dbutils.widgets.get("table")
 scope = dbutils.widgets.get("secret_scope")
 timezone = dbutils.widgets.get("timezone")
 widget_repo = dbutils.widgets.get("widget_repo")
+push_mode = dbutils.widgets.get("push_mode")
 coach_table = dbutils.widgets.get("coach_table")
 coach_model = dbutils.widgets.get("coach_model")
 
@@ -57,6 +59,7 @@ from zoneinfo import ZoneInfo
 if src:
     sys.path.insert(0, src)
 
+from garmin_lakehouse.alerts import alert_reason, should_push
 from garmin_lakehouse.card import render_card
 from garmin_lakehouse.coach import coach_note, with_timeout
 from garmin_lakehouse.notify import send_card
@@ -113,6 +116,7 @@ def save_note(note) -> None:
     )
 
 
+recent_scores = []  # the last 7 days, also used to spot a big drop below
 try:
     earlier = spark.sql(
         f"SELECT recovery_score FROM {table} WHERE calendar_date < DATE(:day) "
@@ -120,7 +124,8 @@ try:
         "ORDER BY calendar_date DESC",
         args={"day": today.isoformat()},
     ).collect()
-    note = coach_note(day, with_timeout(ask, 60), [r["recovery_score"] for r in earlier])
+    recent_scores = [r["recovery_score"] for r in earlier]
+    note = coach_note(day, with_timeout(ask, 60), recent_scores)
 except Exception as exc:
     note = None
     print(f"no coach note: {type(exc).__name__}")
@@ -143,6 +148,7 @@ if note:
 
 # COMMAND ----------
 
+widget_updated = False
 if widget_repo:
     try:
         publish(
@@ -150,6 +156,7 @@ if widget_repo:
             widget_repo,
             dbutils.secrets.get(scope, "widget_github_token"),
         )
+        widget_updated = True
         print("widget data published")
     except Exception as exc:
         # PublishError texts are ours; anything else could quote a request.
@@ -160,8 +167,14 @@ if widget_repo:
 
 # MAGIC %md
 # MAGIC ## Render and send
+# MAGIC A red day or a big drop pings; other cards arrive quietly. With `push_mode` = `alerts`
+# MAGIC a quiet card is skipped, unless the widget wasn't updated (`garmin_lakehouse/alerts.py`).
 
 # COMMAND ----------
+
+alert = alert_reason(day, recent_scores)
+if not should_push(push_mode, alert, widget_updated):
+    dbutils.notebook.exit("widget updated; no push needed in alerts mode")
 
 card = render_card(day, Path(tempfile.mkdtemp()) / f"recovery_{today}.png")
 send_card(
@@ -169,5 +182,6 @@ send_card(
     card,
     token=dbutils.secrets.get(scope, "pushover_token"),
     user=dbutils.secrets.get(scope, "pushover_user"),
+    alert=alert,
 )
 print(f"sent the recovery card for {today}")  # no score or band in the run log

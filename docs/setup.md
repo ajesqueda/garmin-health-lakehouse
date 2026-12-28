@@ -160,7 +160,18 @@ already failed.
    `~/Library/Logs/garmin-ensure-daily-run.log`. After changing the script, copy it
    again.
 
-Renew the token before it expires (the log shows `ERROR` once it has).
+4. **Turn on the missed-run alert** (needs the Pushover keys from the next section):
+
+   ```bash
+   python3 scripts/ensure_daily_run.py --profile free-pat --setup-alerts
+   ```
+
+   It copies the two Pushover keys from the secret scope into your Mac's Keychain (or asks
+   for them if it can't read them) and sends one test alert. From then on, a morning that
+   ends with no fresh data sends one alert: Databricks refused to start the job, the restart
+   failed too, or the check itself failed. The Mac has to be on, awake and online.
+
+Renew the token before it expires (the log shows `ERROR` once it has, and you get the alert).
 
 ## Daily push notification
 
@@ -191,7 +202,9 @@ through [Pushover](https://pushover.net) by the `notebooks/notify_recovery.py` n
    databricks bundle run garmin_daily --profile free --only notify
    ```
 
-   Green and yellow days arrive quietly; red days ping normally. If today's row
+   Quiet days arrive silently; red days, and scores 20 or more points below your 7-day
+   average, ping. To get a card only on those mornings, set `push_mode` to `alerts` in
+   `databricks.yml` and deploy (a card still comes when the widget couldn't be updated). If today's row
    isn't there yet (the watch hasn't synced), the task says so and sends nothing.
 
 ### The coach note

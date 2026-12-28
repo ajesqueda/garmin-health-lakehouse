@@ -73,8 +73,13 @@ class HttpSession(Protocol):
     ) -> Any: ...
 
 
-def build_payload(day: Mapping[str, Any], token: str, user: str) -> dict[str, Any]:
-    """Form fields for one notification. Kept separate so it's testable without HTTP."""
+def build_payload(
+    day: Mapping[str, Any], token: str, user: str, alert: str | None = None
+) -> dict[str, Any]:
+    """Form fields for one notification. Kept separate so it's testable without HTTP.
+
+    `alert` (see alerts.py) goes first in the body and makes the message ping.
+    """
     from garmin_lakehouse.card import message_text, no_score_label
 
     score = day.get("recovery_score")
@@ -83,14 +88,15 @@ def build_payload(day: Mapping[str, Any], token: str, user: str) -> dict[str, An
         title = f"Recovery: {no_score_label(day)}"
     else:
         title = f"Recovery {score}%" + (f" · {band}" if band else "")
+    body = message_text(day, with_head=False)
     return {
         "token": token,
         "user": user,
         "title": title,
         # The title already carries the score, so the body starts with the drivers.
-        "message": message_text(day, with_head=False),
-        # Red days ping normally; green and yellow arrive quietly.
-        "priority": BAND_PRIORITY.get(day.get("recovery_band"), -1),
+        "message": f"{alert}\n{body}" if alert else body,
+        # Red days and big drops ping normally; other days arrive quietly.
+        "priority": 0 if alert else BAND_PRIORITY.get(day.get("recovery_band"), -1),
     }
 
 
@@ -101,6 +107,7 @@ def send_card(
     user: str,
     session: HttpSession | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    alert: str | None = None,
 ) -> dict[str, Any]:
     """POST the message with the card attached. Raises PushoverError on failure.
 
@@ -123,7 +130,7 @@ def send_card(
 
         session = requests.Session()
 
-    payload = build_payload(day, token, user)
+    payload = build_payload(day, token, user, alert)
     for attempt in range(1, ATTEMPTS + 1):
         try:
             with image.open("rb") as fh:
