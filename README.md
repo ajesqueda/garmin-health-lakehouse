@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · AI Functions · Pushover · 215 tests on synthetic data · no health data in git
+  PySpark · AI Functions · Pushover · 243 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
@@ -49,6 +49,10 @@ that's good (HRV up, resting HR down), red when it isn't. No arrow means normal.
 **The coach note** says *why* in a sentence: a model hosted in Databricks words it, and
 code checks it against the numbers first ([how](#the-coach-note)).
 
+**The widget** shows the same card on the home or lock screen. Old data turns grey and
+says its date, so yesterday never passes for today
+([setup](docs/setup.md#iphone-widget)).
+
 **The suggestion** comes from the band and the acute:chronic training-load ratio, so a
 green day after a big ramp in load still says "quality over volume".
 
@@ -74,6 +78,7 @@ flowchart LR
     ingest --> medallion --> notify
   end
   notify --> phone(["📱 recovery card"])
+  notify -- "latest.json,<br/>private GitHub repo" --> widget(["📱 home screen widget"])
   check{"<b>9:07 keep-alive</b><br/>launchd on my Mac"}
   check -- "today's run succeeded, is still<br/>running, or only notify failed" --> ok["log OK"]
   check -- "no run today, or a<br/>data task failed" --> start["start the job once"] --> ingest
