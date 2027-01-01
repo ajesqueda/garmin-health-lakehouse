@@ -1,0 +1,6 @@
+# What the Mac fallback needs (scripts/install_mac_check.sh). Needs Java 17 or newer.
+# PySpark matches the Spark 4 line used by Databricks serverless compute.
+pyspark>=4.0,<5
+garminconnect==0.3.20
+matplotlib>=3.8
+requests>=2.31

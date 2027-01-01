@@ -12,7 +12,7 @@ workout.
 
 <p align="center">
   <b>Lakeflow declarative pipeline</b> · Auto Loader · Auto CDC (SCD 2) · Asset Bundles ·
-  PySpark · AI Functions · Pushover · 272 tests on synthetic data · no health data in git
+  PySpark · AI Functions · Pushover · 303 tests on synthetic data · no health data in git
 </p>
 
 <p align="center">
@@ -83,7 +83,9 @@ flowchart LR
   check -- "today's run succeeded, is still<br/>running, or only notify failed" --> ok["log OK"]
   check -- "no run today, or a<br/>data task failed" --> start["start the job once"] --> ingest
   check -- "a manual run already failed" --> leave["leave it, log why"]
-  check -- "still no fresh data<br/>(blocked or failed)" --> alert(["🔔 alert on the phone"])
+  check -- "Databricks is blocked, or the<br/>watch synced too late" --> mac["<b>Mac fallback</b><br/>same scoring code, local Spark"]
+  mac -- "card + widget" --> phone
+  mac -- "still no fresh data" --> alert(["🔔 alert on the phone"])
 ```
 
 <details>
@@ -432,11 +434,13 @@ src/garmin_lakehouse/
   recovery.py                  the 1-99 score, its band and the suggested workout
   card.py                      the recovery card (PNG) and the notification text
   alerts.py                    red-day and big-drop alerts, and which mornings push
+  mac_fallback.py              today's card made on the Mac when Databricks can't
   notify.py                    Pushover sender: retries only when the card wasn't taken
   health_markov.py             CLI: sleep + HRV -> state -> Markov odds for tomorrow
 scripts/
   create_garmin_tokens.py      one-time local login that saves reusable tokens
   ensure_daily_run.py          9:07 check: start the job if it was skipped, alert if that fails
+  install_mac_check.sh         installs the 9:07 check (and the fallback) on a Mac
   make_readme_assets.py        draws the animated SVGs in this README
 docs/assets/                   pipeline.svg, phone.svg, daily.svg
 tests/                         pytest + local Spark on synthetic data
