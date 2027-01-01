@@ -135,45 +135,48 @@ already failed.
 
 2. **Try it:** `python3 scripts/ensure_daily_run.py --profile free-pat --dry-run`
 
-3. **Schedule it with launchd (macOS)** at 9:07 every morning. macOS privacy rules stop
-   background jobs from reading files in Desktop, Documents and Downloads (the log says
-   `Operation not permitted`), so install a copy of the script outside them. It only
-   needs the standard library:
+3. **Schedule it (macOS, launchd)** at 9:07 every morning:
 
    ```bash
-   APP="$HOME/Library/Application Support/garmin-lakehouse"
-   PLIST="$HOME/Library/LaunchAgents/com.garmin-lakehouse.ensure-daily-run.plist"
-   mkdir -p "$APP" "$HOME/Library/Logs" "$HOME/Library/LaunchAgents" &&
-   cp scripts/ensure_daily_run.py "$APP/" &&
-   sed -e "s|REPO/scripts|$APP|" -e "s|DATABRICKS|$(dirname "$(which databricks)")|" \
-       -e "s|LOGS|$HOME/Library/Logs|g" scripts/ensure_daily_run.plist.template > "$PLIST" &&
-   { launchctl unload "$PLIST" 2>/dev/null; launchctl load "$PLIST"; } &&
-   launchctl start com.garmin-lakehouse.ensure-daily-run   # try it once now
+   scripts/install_mac_check.sh
    ```
 
-   Each step runs only if the one before it worked, so a failed copy never leaves a
-   job pointing at a missing script. The `unload` makes a reinstall pick up the new
-   plist (`load` alone keeps the old one). The paths must not contain `|` or `&`,
-   which `sed` would read as special characters; the default ones don't.
+   It copies what it needs to `~/Library/Application Support/garmin-lakehouse`, because macOS
+   stops background jobs from reading Desktop, Documents and Downloads. Run it again after
+   changing the code. If the Mac is asleep at 9:07, launchd runs the check at wake-up. Each
+   run adds one line to `~/Library/Logs/garmin-ensure-daily-run.log`.
 
-   If the Mac is asleep at 9:07, launchd runs it at wake-up. Each run adds one line to
-   `~/Library/Logs/garmin-ensure-daily-run.log`. After changing the script, copy it
-   again.
-
-4. **Turn on the missed-run alert** (needs the Pushover keys from the next section):
+4. **Turn on the missed-run alert** (needs the phone keys from the next sections):
 
    ```bash
    python3 scripts/ensure_daily_run.py --setup-alerts
    ```
 
    It uses your normal login (`--login-profile`, `free` by default), because the access token
-   profile may not be allowed to read secrets.
-   It copies the two Pushover keys from the secret scope into your Mac's Keychain (or asks
-   for them if it can't read them) and sends one test alert. From then on, a morning that
-   ends with no fresh data sends one alert: Databricks refused to start the job, the restart
-   failed too, or the check itself failed. The Mac has to be on, awake and online.
+   profile may not be allowed to read secrets. It copies the two Pushover keys, and the widget
+   token if there is one, from the secret scope into your Mac's Keychain and sends one test
+   alert. From then on, a morning that ends with no fresh data sends one alert. The Mac has to
+   be on, awake and online.
 
-Renew the token before it expires (the log shows `ERROR` once it has, and you get the alert).
+5. **Optional: make the card on the Mac when Databricks can't.** This needs the
+   [iPhone widget](#iphone-widget), Java 17 or newer and Python 3.11 or newer:
+
+   ```bash
+   scripts/install_mac_check.sh <owner/widget-repo>
+   ```
+
+   The check then steps in when Databricks refuses to run the job, the run failed, or the run
+   finished before the watch had synced last night's HRV and sleep. It reads past data and the
+   Garmin login from the volumes (file storage keeps working while runs are blocked), pulls the
+   missing days from Garmin, scores them with the pipeline's own code, updates the widget and
+   sends the card. Health data stays in a temporary folder that is deleted afterwards, and
+   Databricks fills in its own history on its next good run.
+
+   The access token from step 1 needs the `files` scope for this. Without it the check falls
+   back to your normal login, which expires after about a week.
+
+Renew the token before it expires: the log then shows `ERROR`, and you get the alert unless
+the Mac could make the card.
 
 ## Daily push notification
 
