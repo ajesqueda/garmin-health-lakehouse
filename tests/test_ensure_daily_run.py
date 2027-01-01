@@ -26,7 +26,8 @@ def phone(monkeypatch):
     """No test waits, and none can reach Pushover or the Keychain: alerts land here."""
     sent = []
     monkeypatch.setattr(edr.main, "__defaults__", (
-        *edr.main.__defaults__[:-2], lambda s: None, lambda *a: sent.append(a)))
+        *edr.main.__defaults__[:-4], lambda s: None, lambda *a: sent.append(a),
+        lambda *a: pytest.fail("looked up the score"), lambda *a: pytest.fail("ran the fallback")))
     return sent
 
 
@@ -69,14 +70,14 @@ class FakeCli:
 
 @pytest.mark.parametrize("runs, action", [
     ([run(1, result="SUCCESS")], "ok"),
-    ([run(1, life="RUNNING")], "ok"),
-    ([run(1, life="PENDING")], "ok"),
+    ([run(1, life="RUNNING")], "running"),
+    ([run(1, life="PENDING")], "running"),
     ([], "start"),
     ([run(1, result="FAILED")], "start"),
     ([run(2, trigger="ONE_TIME", result="FAILED"), run(1, result="FAILED")], "leave"),
     ([run(2, trigger="ONE_TIME", result="SUCCESS")], "ok"),
-    ([run(1, life="WAITING_FOR_RESOURCES")], "ok"),  # any unfinished state is active
-    ([run(1, life="SOME_FUTURE_STATE")], "ok"),
+    ([run(1, life="WAITING_FOR_RESOURCES")], "running"),  # any unfinished state is active
+    ([run(1, life="SOME_FUTURE_STATE")], "running"),
     ([run(1, life="SKIPPED")], "start"),
     ([run(1, life="INTERNAL_ERROR", result="FAILED")], "start"),
     ([run(2, trigger="ONE_TIME", result="CANCELED")], "start"),  # stopped, not broken
@@ -318,9 +319,10 @@ def secret(value):
 def test_setup_copies_the_keys_and_sends_a_test_alert(monkeypatch, phone, capsys):
     saved = {}
     monkeypatch.setattr(edr, "keychain_save", saved.__setitem__)
-    keys = {"pushover_token": "a" * 30, "pushover_user": "u" * 30}
+    pat = "github_pat_" + "x" * 30
+    keys = {"pushover_token": "a" * 30, "pushover_user": "u" * 30, "widget_github_token": pat}
     assert check(lambda args: secret(keys[args[3]]), ["--setup-alerts"]) == 0
-    assert saved == {"token": "a" * 30, "user": "u" * 30}
+    assert saved == {"token": "a" * 30, "user": "u" * 30, "widget": pat}
     assert len(phone) == 1 and "aaa" not in capsys.readouterr().out
 
 
@@ -331,7 +333,7 @@ def test_setup_asks_when_databricks_wont_give_the_key_and_checks_its_shape(monke
     def denied(args):
         raise RuntimeError("denied")
     assert check(denied, ["--setup-alerts"]) == 1
-    assert "isn't 30 letters and digits" in capsys.readouterr().out
+    assert "doesn't look right" in capsys.readouterr().out
 
 
 def test_the_key_reaches_the_keychain_through_stdin_only(monkeypatch):
@@ -352,6 +354,105 @@ def test_setup_uses_the_normal_login_whatever_profile_the_check_uses(monkeypatch
 
     def factory(profile):
         asked.append(profile)
-        return lambda args: secret("a" * 30)
+        return lambda args: secret("github_pat_" + "x" * 30 if "widget" in args[3] else "a" * 30)
     assert edr.main(["--profile", "free-pat", "--setup-alerts"], factory) == 0
     assert asked == ["free"]
+
+
+WIDGET = ["--widget-repo", "me/data"]
+
+
+def with_fallback(cli, result="sent", score_missing=True, argv=WIDGET):
+    """Exit code, and the arguments of each fallback run."""
+    ran = []
+
+    def fallback(*args):
+        ran.append(args)
+        return result, "detail"
+    return edr.main(list(argv), lambda p: cli, lambda tz: NOW, fallback=fallback,
+                    missing=lambda repo, now: score_missing), ran
+
+
+def test_a_blocked_morning_is_made_on_the_mac_without_an_alert(phone, capsys):
+    code, ran = with_fallback(FakeCli(runs=[], jobs=[]))
+    assert code == 0 and phone == []
+    assert ran == [("me/data", "free-pat,free", "America/Chicago")]
+    assert "[Mac fallback sent: detail]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("result", ["failed", "no_data"])
+def test_a_fallback_that_sends_nothing_still_ends_in_one_alert(phone, result):
+    code, _ = with_fallback(FakeCli(runs=[], jobs=[]), result)
+    assert code == 1 and len(phone) == 1
+
+
+def test_a_run_that_was_too_early_is_repeated_on_the_mac(phone):
+    good = [run(1, result="SUCCESS")]
+    assert len(with_fallback(FakeCli(runs=good), score_missing=True)[1]) == 1
+    assert with_fallback(FakeCli(runs=good), score_missing=False)[1] == []
+
+
+def test_a_failed_check_after_a_good_card_sends_nothing(phone, capsys):
+    expired = FakeCli(runs=[], jobs=[])
+    assert with_fallback(expired, score_missing=False) == (0, []) and phone == []
+    assert "already out" in capsys.readouterr().out
+
+
+def test_a_night_without_the_watch_is_not_an_alert(phone):
+    cli = FakeCli(runs=[run(1, result="SUCCESS")])
+    assert with_fallback(cli, "no_data", score_missing=True)[0] == 0 and phone == []
+
+
+def test_a_run_in_progress_is_left_alone(phone):
+    cli = FakeCli(runs=[run(1, life="RUNNING")])
+    assert with_fallback(cli, score_missing=True) == (0, [])
+
+
+def test_no_fallback_on_a_dry_run_or_without_a_widget_repo(phone):
+    broken = FakeCli(runs=[], jobs=[])
+    assert with_fallback(broken, argv=[*WIDGET, "--dry-run"])[1] == [] and phone == []
+    assert with_fallback(broken, argv=[])[1] == [] and len(phone) == 1
+
+
+def test_an_unreadable_score_is_logged_not_guessed(phone, capsys):
+    def unreadable(*a):
+        raise RuntimeError("couldn't read the widget data")
+    code = edr.main(WIDGET, lambda p: FakeCli(runs=[run(1, result="SUCCESS")]),
+                    lambda tz: NOW, missing=unreadable)
+    assert code == 0 and phone == []
+    assert "[no Mac fallback: couldn't read" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("latest, missing", [
+    ({"date": "2026-11-20", "status": "scored"}, False),
+    ({"date": "2026-11-20", "status": "calibrating"}, False),
+    ({"date": "2026-11-20", "status": "not_enough_data"}, True),
+    ({"date": "2026-11-19", "status": "scored"}, True),
+])
+def test_score_is_missing(latest, missing):
+    def opened(request, timeout, context):
+        assert request.get_header("Authorization") == "Bearer key-widget"
+        return io.BytesIO(json.dumps(latest).encode())
+    assert edr.score_is_missing("me/data", NOW, lambda a: f"key-{a}", opened) is missing
+
+
+def test_the_fallback_gets_its_keys_on_stdin_only(monkeypatch, tmp_path):
+    python = tmp_path / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(kwargs, cmd=" ".join(cmd))
+        return subprocess.CompletedProcess(cmd, 0, 'noise\n{"result": "sent", "detail": "d"}\n', "")
+    monkeypatch.setattr(edr, "FALLBACK", tmp_path)
+    monkeypatch.setattr(edr, "keychain_read", lambda a: f"secret-{a}")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert edr.mac_fallback("me/data", "free", "America/Chicago") == ("sent", "d")
+    assert json.loads(seen["input"])["widget"] == "secret-widget"
+    assert "secret" not in seen["cmd"] and "secret" not in str(seen["env"])
+
+
+def test_a_missing_or_crashed_fallback_is_a_failure_not_an_exception(monkeypatch, tmp_path):
+    monkeypatch.setattr(edr, "FALLBACK", tmp_path)
+    assert edr.mac_fallback("me/data", "free", "UTC")[0] == "failed"
