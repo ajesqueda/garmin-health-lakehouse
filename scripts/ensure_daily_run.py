@@ -10,6 +10,9 @@ morning from your own computer (launchd on a Mac, see docs/setup.md):
 - a manual run already failed today -> leave it alone and say so (a canceled one
   doesn't count: someone stopped it, it didn't break)
 - a run it started is watched to the end, for up to 15 minutes
+- Databricks can't run it, or the run finished before the watch had synced (no score for
+  today) -> make the card on this Mac instead (garmin_lakehouse/mac_fallback.py), if that
+  has been installed (docs/setup.md)
 - no fresh data after all that -> one Pushover alert to your phone. It has to come from
   here: when Databricks blocks runs, nothing inside Databricks can report it.
 
@@ -27,6 +30,7 @@ import argparse
 import base64
 import getpass
 import json
+import os
 import re
 import ssl
 import subprocess
@@ -50,8 +54,16 @@ TIMEOUT_S = 120
 WATCH_S, POLL_S = 15 * 60, 30  # a normal run takes about 4 minutes
 
 PUSHOVER_URL = "https://api.pushover.net/1/messages.json"
-KEYCHAIN = "garmin-pushover"  # macOS Keychain service; accounts "token" and "user"
-KEY_FORMAT = re.compile(r"[A-Za-z0-9]{30}")  # Pushover tokens and user keys
+KEYCHAIN = "garmin-pushover"  # macOS Keychain service; one account per key below
+# account -> (key in the Databricks secret scope, what a valid value looks like)
+KEYS = {
+    "token": ("pushover_token", re.compile(r"[A-Za-z0-9]{30}")),
+    "user": ("pushover_user", re.compile(r"[A-Za-z0-9]{30}")),
+    "widget": ("widget_github_token", re.compile(r"github_pat_[A-Za-z0-9_]{20,255}")),
+}
+# The Mac fallback's own copy of the code and its Python, next to the installed script.
+FALLBACK = Path(__file__).resolve().parent / "fallback"
+FALLBACK_TIMEOUT_S = 20 * 60
 
 
 def databricks_cli(profile: str) -> Cli:
@@ -99,7 +111,7 @@ def _data_refreshed(run: dict) -> list[str] | None:
 
 
 def decide(runs: list[dict]) -> tuple[str, str]:
-    """("ok" | "start" | "leave", reason) from today's runs."""
+    """("ok" | "running" | "start" | "leave", reason) from today's runs."""
     for r in runs:
         state = r.get("state", {})
         if state.get("result_state") == "SUCCESS":
@@ -109,7 +121,7 @@ def decide(runs: list[dict]) -> tuple[str, str]:
                           "failed (not rerun, check its error)")
         life = state.get("life_cycle_state")
         if life and life not in FINISHED:
-            return "ok", f"run {r['run_id']} ({r.get('trigger')}) is in progress ({life})"
+            return "running", f"run {r['run_id']} ({r.get('trigger')}) is in progress ({life})"
     manual = [r for r in runs if r.get("trigger") == "ONE_TIME"
               and r.get("state", {}).get("result_state") != "CANCELED"]
     if manual:
@@ -173,22 +185,24 @@ def keychain_save(account: str, value: str) -> None:
     proc = subprocess.run(["security", "-i"], capture_output=True, text=True, timeout=30,
                           input=f"add-generic-password -U -s {KEYCHAIN} -a {account} -w {value}\n")
     if proc.returncode != 0 or keychain_read(account) != value:
-        raise RuntimeError(f"couldn't save the Pushover {account} in the Keychain")
+        raise RuntimeError(f"couldn't save the {account} key in the Keychain")
 
 
 def setup_alerts(cli: Cli, scope: str) -> None:
-    """Copy the job's two Pushover keys from the secret scope into the Mac's Keychain.
+    """Copy the job's phone keys from the secret scope into the Mac's Keychain.
 
-    Kept on the Mac because the alert matters most when Databricks isn't answering.
+    Kept on the Mac because they matter most when Databricks isn't answering.
     """
-    for account in ("token", "user"):
+    for account, (name, shape) in KEYS.items():
         try:
-            secret = cli(["secrets", "get-secret", scope, f"pushover_{account}"])
+            secret = cli(["secrets", "get-secret", scope, name])
             value = base64.b64decode(secret["value"]).decode().strip()
         except (RuntimeError, KeyError, ValueError):
+            if account == "widget":
+                continue  # optional: only the Mac fallback uses it
             value = getpass.getpass(f"Couldn't read it from Databricks. Pushover {account}: ")
-        if not KEY_FORMAT.fullmatch(value):
-            raise RuntimeError(f"that Pushover {account} isn't 30 letters and digits")
+        if not shape.fullmatch(value):
+            raise RuntimeError(f"that {name} doesn't look right (wrong length or characters)")
         keychain_save(account, value)
 
 
@@ -212,6 +226,43 @@ def send_alert(title: str, message: str, read: Callable[[str], str] = keychain_r
         raise RuntimeError(f"Pushover didn't take it ({type(exc).__name__})") from None
     if not ok:
         raise RuntimeError("Pushover rejected it")
+
+
+def score_is_missing(repo: str, now: datetime, read: Callable[[str], str] = keychain_read,
+                     open_url: Callable = urllib.request.urlopen) -> bool:
+    """True when the widget's data has no score for today: the run was too early."""
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/contents/latest.json",
+        headers={"Authorization": f"Bearer {read('widget')}",
+                 "Accept": "application/vnd.github.raw+json"})
+    try:
+        with open_url(request, timeout=30, context=https_context()) as resp:
+            latest = json.load(resp)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"couldn't read the widget data ({type(exc).__name__})") from None
+    return latest.get("date") != now.date().isoformat() or (
+        latest.get("status") == "not_enough_data")
+
+
+def mac_fallback(repo: str, profiles: str, timezone: str) -> tuple[str, str]:
+    """Make today's card here: ("sent" | "no_data" | "failed", detail)."""
+    python = FALLBACK / "venv" / "bin" / "python"
+    if not python.exists():
+        return "failed", "the Mac fallback isn't installed"
+    keys = {account: keychain_read(account) for account in KEYS}
+    env = {**os.environ, "PYTHONPATH": str(FALLBACK / "src")}
+    try:
+        proc = subprocess.run(
+            [str(python), "-m", "garmin_lakehouse.mac_fallback", "--widget-repo", repo,
+             "--profiles", profiles, "--timezone", timezone],
+            input=json.dumps(keys), capture_output=True, text=True, env=env,
+            timeout=FALLBACK_TIMEOUT_S)
+        answer = json.loads(proc.stdout.strip().splitlines()[-1])
+        return answer["result"], answer["detail"]
+    except subprocess.TimeoutExpired:
+        return "failed", f"the Mac fallback took over {FALLBACK_TIMEOUT_S // 60} min"
+    except (OSError, IndexError, KeyError, TypeError, ValueError):
+        return "failed", "the Mac fallback crashed"
 
 
 def alert_text(action: str, reason: str) -> str:
@@ -253,7 +304,9 @@ def ensure(cli: Cli, job_name: str, now: datetime, dry_run: bool = False,
 def main(argv: list[str] | None = None, cli_factory: Callable[[str], Cli] = databricks_cli,
          clock: Callable[[ZoneInfo], datetime] = datetime.now,
          sleep: Callable[[float], None] = time.sleep,
-         alert: Callable[[str, str], None] = send_alert) -> int:
+         alert: Callable[[str, str], None] = send_alert,
+         missing: Callable[[str, datetime], bool] = score_is_missing,
+         fallback: Callable[[str, str, str], tuple[str, str]] = mac_fallback) -> int:
     parser = argparse.ArgumentParser(description="Start the daily Garmin job if it hasn't run")
     parser.add_argument("--profile", default="free-pat")
     parser.add_argument("--job-name", default="garmin-daily")
@@ -265,6 +318,8 @@ def main(argv: list[str] | None = None, cli_factory: Callable[[str], Cli] = data
     # Not --profile: an access token made for the daily check can't read secrets.
     parser.add_argument("--login-profile", default="free",
                         help="normal CLI login, used only by --setup-alerts")
+    parser.add_argument("--widget-repo", default="",
+                        help="private repo with latest.json; turns the Mac fallback on")
     args = parser.parse_args(argv)
 
     if args.setup_alerts:
@@ -284,14 +339,30 @@ def main(argv: list[str] | None = None, cli_factory: Callable[[str], Cli] = data
                                 sleep)
     except (RuntimeError, ValueError, KeyError) as exc:
         action, reason = "error", str(exc)
-    if action in ("error", "failed", "leave") and not args.dry_run:
+    no_run = action in ("error", "failed", "leave")
+    delivered = False
+    if args.widget_repo and not args.dry_run and (no_run or action == "ok"):
+        try:
+            if not missing(args.widget_repo, now):
+                # Never a second card: even if the check itself failed, today is done.
+                if no_run:
+                    delivered = True
+                    reason += " [today's score is already out]"
+            else:
+                result, detail = fallback(
+                    args.widget_repo, f"{args.profile},{args.login_profile}", args.timezone)
+                delivered = result == "sent"
+                reason += f" [Mac fallback {result}: {detail}]"
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            reason += f" [no Mac fallback: {exc}]"
+    if no_run and not delivered and not args.dry_run:
         try:
             alert("No new Garmin data today", alert_text(action, reason))
             reason += " [alert sent]"
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             reason += f" [no alert: {exc}]"
     print(f"{stamp} {action.upper()} {reason}")
-    return {"error": 1, "failed": 1, "leave": 2}.get(action, 0)
+    return 0 if delivered else {"error": 1, "failed": 1, "leave": 2}.get(action, 0)
 
 
 if __name__ == "__main__":
